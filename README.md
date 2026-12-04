@@ -1,18 +1,18 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/banner_dark.svg">
-  <source media="(prefers-color-scheme: light)" srcset="assets/banner_light.svg">
-  <img alt="FasterOmni" src="assets/banner_light.svg" width="760">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner_dark.png">
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner_light.png">
+  <img alt="FasterOmni" src="assets/banner_light.png" width="720">
 </picture>
 
 <p>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0F172A?style=flat-square" alt="License"></a>
-  <img src="https://img.shields.io/badge/Python-3.10%2B-2563EB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+">
-  <img src="https://img.shields.io/badge/PyTorch-2.10-EE4C2C?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch 2.10">
-  <img src="https://img.shields.io/badge/Backbone-Qwen2.5--Omni--7B-4F46E5?style=flat-square" alt="Qwen2.5-Omni-7B">
-  <img src="https://img.shields.io/badge/Speedup-3.32%C3%97%20End--to--End-059669?style=flat-square" alt="3.32x Speedup">
-  <img src="https://img.shields.io/badge/Peak%20VRAM-24.58%20GiB-0284C7?style=flat-square" alt="24.58 GiB Peak VRAM">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-111111?style=flat-square" alt="License"></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-3F3F46?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/PyTorch-2.10-F0441A?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch 2.10">
+  <img src="https://img.shields.io/badge/Backbone-Qwen2.5--Omni--7B-111111?style=flat-square" alt="Qwen2.5-Omni-7B">
+  <img src="https://img.shields.io/badge/Speedup-3.32%C3%97%20End--to--End-F0441A?style=flat-square" alt="3.32x Speedup">
+  <img src="https://img.shields.io/badge/Peak%20VRAM-24.58%20GiB-3F3F46?style=flat-square" alt="24.58 GiB Peak VRAM">
 </p>
 
 <p>
