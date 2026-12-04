@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 780 156" width="780" height="156" fill="none">
+  <defs>
+    <linearGradient id="fo-accent-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="fo-badge-bg-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#1E1B4B"/>
+    </linearGradient>
+    <linearGradient id="fo-word-accent-dark" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="55%" stop-color="#60A5FA"/>
+      <stop offset="100%" stop-color="#A5B4FC"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Left geometric mark: rounded frame + seek-first double chevron + audio pulse bars -->
+  <g transform="translate(46, 24)">
+    <rect x="0" y="0" width="108" height="108" rx="26" fill="url(#fo-badge-bg-dark)" stroke="url(#fo-accent-dark)" stroke-width="2.5"/>
+    <!-- Subtle GOP timeline ticks at top -->
+    <rect x="20" y="16" width="14" height="4" rx="2" fill="#38BDF8"/>
+    <rect x="39" y="16" width="8" height="4" rx="2" fill="#1E3A8A"/>
+    <rect x="52" y="16" width="14" height="4" rx="2" fill="#60A5FA"/>
+    <rect x="71" y="16" width="8" height="4" rx="2" fill="#312E81"/>
+    <rect x="84" y="16" width="6" height="4" rx="2" fill="#818CF8"/>
+    <!-- Fast-forward / Seek-first I-frame chevrons -->
+    <path d="M23 34 L52 53 L23 72 Z" fill="url(#fo-accent-dark)"/>
+    <path d="M51 34 L80 53 L51 72 Z" fill="url(#fo-accent-dark)" opacity="0.88"/>
+    <!-- Audio waveform pulse at bottom -->
+    <rect x="24" y="84" width="5" height="9" rx="2.5" fill="#0EA5E9"/>
+    <rect x="34" y="80" width="5" height="13" rx="2.5" fill="#38BDF8"/>
+    <rect x="44" y="76" width="5" height="17" rx="2.5" fill="#60A5FA"/>
+    <rect x="54" y="81" width="5" height="12" rx="2.5" fill="#93C5FD"/>
+    <rect x="64" y="78" width="5" height="15" rx="2.5" fill="#818CF8"/>
+    <rect x="74" y="83" width="5" height="10" rx="2.5" fill="#A5B4FC"/>
+  </g>
+
+  <!-- Wordmark -->
+  <text x="178" y="86" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="66" font-weight="800" letter-spacing="-2">
+    <tspan fill="#F8FAFC">Faster</tspan><tspan fill="url(#fo-word-accent-dark)">Omni</tspan>
+  </text>
+
+  <!-- Crisp tagline -->
+  <text x="181" y="119" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif" font-size="15.8" font-weight="500" fill="#94A3B8" letter-spacing="0.15">
+    Training-Free End-to-End Acceleration for Omnimodal Video-Audio LLMs
+  </text>
+</svg>

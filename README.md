@@ -1,40 +1,100 @@
-# FasterOmni
+<div align="center">
 
-**Training-Free End-to-End Inference Acceleration for Omnimodal Video-Audio LLMs on Resource-Constrained Single-GPU Workstations**
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/banner_dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="assets/banner_light.svg">
+  <img alt="FasterOmni" src="assets/banner_light.svg" width="760">
+</picture>
 
-FasterOmni accelerates `Qwen2.5-Omni-7B` end-to-end across video decoding, multimodal encoding, and LLM prefill/decoding without any retraining or model weight modification. Designed for 24–32 GB single-GPU workstations and local edge servers serving short-video multi-turn QA workloads (30–180s), FasterOmni combines:
+<p>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0F172A?style=flat-square" alt="License"></a>
+  <img src="https://img.shields.io/badge/Python-3.10%2B-2563EB?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+">
+  <img src="https://img.shields.io/badge/PyTorch-2.10-EE4C2C?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch 2.10">
+  <img src="https://img.shields.io/badge/Backbone-Qwen2.5--Omni--7B-4F46E5?style=flat-square" alt="Qwen2.5-Omni-7B">
+  <img src="https://img.shields.io/badge/Speedup-3.32%C3%97%20End--to--End-059669?style=flat-square" alt="3.32x Speedup">
+  <img src="https://img.shields.io/badge/Peak%20VRAM-24.58%20GiB-0284C7?style=flat-square" alt="24.58 GiB Peak VRAM">
+</p>
 
-1. **Zero-Decode Dual-Threshold I-Frame Supply Gating (§4.1–4.2)** — Inspects container-level GOP/keyframe metadata before decoding to route each video between Seek-first uniform I-frame sampling and standard sparse fallback, using lower safety gate $N_{\min}=4$ and temporal-coverage floor $N_{\text{floor}}=24$.
-2. **Layer-19 Visual Token Withdrawal (`VTW19`, §4.3)** — Withdraws redundant visual tokens at decoder layer 19 (selected via frozen 25-question KL calibration, $\text{KL}=0.0024$) while preserving audio and text tokens.
-3. **System-Level Pipeline Co-Design (§4.4)** — Combines cross-question multimodal encoding reuse (`EncoderCache`) with process-isolated asynchronous CPU media preparation (`PrefetchRingBuffer` via `spawn`/`Pipe`) to eliminate CPU-GPU serialization stalls.
+<p>
+  <strong>
+    <a href="#-highlights">Highlights</a> &nbsp;·&nbsp;
+    <a href="#-architecture">Architecture</a> &nbsp;·&nbsp;
+    <a href="#-benchmarks">Benchmarks</a> &nbsp;·&nbsp;
+    <a href="#-quick-start">Quick Start</a> &nbsp;·&nbsp;
+    <a href="ARTIFACT.md">Artifact Guide</a> &nbsp;·&nbsp;
+    <a href="#-citation">Citation</a>
+  </strong>
+</p>
+
+</div>
 
 <p align="center">
-  <img src="assets/architecture.png" alt="FasterOmni Two-Stage Compression and System Pipeline" width="90%">
+  <strong>FasterOmni</strong> is a training-free, end-to-end inference acceleration system for omnimodal video-audio LLMs (<code>Qwen2.5-Omni-7B</code>) on <strong>resource-constrained single-GPU workstations and local edge servers (24–32 GB VRAM)</strong>. By co-designing zero-decode codec gating, late-layer visual token withdrawal, cross-question encoding reuse, and process-isolated asynchronous prefetching, FasterOmni cuts end-to-end wall time by <strong>3.32×</strong> and peak reserved VRAM by <strong>5.47 GiB</strong> without statistically significant accuracy loss.
 </p>
 
 ---
 
-## Main Results (1,322 Questions / 766 Videos on RTX 5090 32 GB)
+## ✨ Highlights
 
-Evaluated on the frozen 30–180s holdout cohort (518 Video-MME + 566 NExT-QA + 238 MVBench; 1,190 audio-bearing questions; `seed=20261111`, up to 2 questions/video) using `Qwen2.5-Omni-7B` (`bf16`). All numbers are reproduced directly from [`results/MAIN_TABLE_1322.json`](results/MAIN_TABLE_1322.json) and [`results/PARETO_VIDEOMME.json`](results/PARETO_VIDEOMME.json).
+| **3.32× End-to-End Speedup** | **−5.47 GiB Peak Reserved VRAM** | **Zero Retraining** | **No Significant Accuracy Drop** |
+| :---: | :---: | :---: | :---: |
+| `2,108.4 s` vs. `6,990.3 s` across 1,322 questions (up to `4.04×` on Video-MME) | Drops from `30.05 GiB` to `24.58 GiB` (`19.71 GiB` alloc), fitting 24–32 GB GPUs | Pure plug-and-play inference pipeline; zero fine-tuning or weight edits | `76.85%` vs. `78.21%` baseline (cluster-permutation / McNemar $p = 0.063$) |
+
+- **Zero-Decode Dual-Threshold I-Frame Supply Gating (§4.1–4.2)** — Probes container-level GOP/keyframe tables *before* decoding. Videos with insufficient keyframe supply ($K_{\text{base}} < N_{\min}=4$, e.g., single-GOP clips) fall back cleanly to uniform sparse decoding, while mid-sparse videos ($7 \le M_{\text{valid}} < 48$) receive a temporal-coverage floor ($N_{\text{floor}}=24$) via Seek-first I-frame extraction.
+- **Layer-19 Visual Token Withdrawal (`VTW19`, §4.3)** — Withdraws redundant visual tokens at decoder layer 19 (selected via frozen 25-question KL calibration, $\text{KL}=0.0024$) while keeping audio and text tokens intact.
+- **Pipeline-Level CPU–GPU Co-Design (§4.4)** — Combines cross-question multimodal encoding reuse (`EncoderCache`) with a `spawn`/`Pipe` process-isolated asynchronous media buffer (`PrefetchRingBuffer`), eliminating CPU decode stalls and GIL contention during multi-turn QA.
+- **Full Artifact & Figure Reproducibility** — Ships with frozen 1,322-question manifests, verified JSON summaries, head-to-head baselines (`FastV`, `FOCUS`, `OmniZip`, `DivPrune`), and one-command CPU-only verification (`./scripts/kick_the_tires.sh`).
+
+---
+
+## 🏗 Architecture
+
+<div align="center">
+  <img src="assets/architecture.png" alt="FasterOmni Two-Stage Compression and System Pipeline" width="92%">
+  <p><em>Overview of FasterOmni's zero-decode dual-threshold I-frame gating, Layer-19 visual token withdrawal (VTW19), EncoderCache, and process-isolated PrefetchRingBuffer.</em></p>
+</div>
+
+| Stage | Component | Role in End-to-End Pipeline |
+| :--- | :--- | :--- |
+| **Stage 1 · Input** | `fasteromni/modules/gop_parser.py` & `frame_decoder.py` | Zero-decode GOP scan ($M_{\text{valid}}$) → dual-threshold gate ($N_{\min}=4, N_{\text{floor}}=24$) → Seek-first uniform I-frame decode or sparse fallback |
+| **Stage 2 · Decoder** | `fasteromni/token_plugins/vtw.py` & `token_manager.py` | Drops visual tokens after LLM decoder layer 19 (`VTW19`), preserving full audio & text context |
+| **Stage 3 · System** | `fasteromni/encoder_cache.py` & `prefetch_buffer.py` | Reuses visual/audio encoder outputs across multi-turn questions (`EncoderCache`) while overlapping CPU decode in isolated worker processes (`PrefetchRingBuffer`) |
+
+---
+
+## 📊 Benchmarks
+
+Evaluated on the frozen 30–180s holdout cohort (**1,322 questions / 766 videos**: 518 Video-MME + 566 NExT-QA + 238 MVBench; 1,190 audio-bearing questions; `seed=20261111`, up to 2 questions/video) on a single **NVIDIA RTX 5090 (32 GB)** with `Qwen2.5-Omni-7B` (`bf16`, deterministic greedy decoding). All entries match [`results/MAIN_TABLE_1322.json`](results/MAIN_TABLE_1322.json) and [`results/PARETO_VIDEOMME.json`](results/PARETO_VIDEOMME.json).
 
 | Method | Cohort | Accuracy | Wall Time | End-to-End Speedup | Peak VRAM (Alloc / Resv) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | `Qwen2.5-Omni-7B` (32 frames) | 1,322 | 78.21% | 6,990.3 s | 1.00× | 22.18 / 30.05 GiB |
 | `FastV` ($K=2, R=50\%$) | 1,322 | 78.21% | 6,651.3 s | 1.05× | 20.21 / 30.68 GiB |
 | `FOCUS` (BLIP-ITM, 32-frame cap) | 1,322 | 77.38% | 11,273.8 s | 0.62× | 22.18 / 25.76 GiB |
-| `OmniZip` (audio-bearing subset) | 1,190 | 78.49% | 6,309.7 s | 1.08×* | 19.53 / 29.85 GiB |
+| `OmniZip` (audio-bearing subset) | 1,190 | 78.49% | 6,309.7 s | 1.08×\* | 19.53 / 29.85 GiB |
 | `FasterOmni-off` ($N_{\text{floor}}=24$, no cache/prefetch) | 1,322 | 76.85% | 4,596.8 s | 1.52× | 19.51 / 27.29 GiB |
 | **`FasterOmni-full` (Default, $N_{\min}=4, N_{\text{floor}}=24$)** | **1,322** | **76.85%** | **2,108.4 s** | **3.32×** | **19.71 / 24.58 GiB** |
 | `FasterOmni-full` (High-speed, $N_{\text{floor}}=0$) | 1,322 | 76.10% | 1,864.5 s | 3.75× | 19.71 / 24.58 GiB |
 
-> \* On the 1,190-question paired audio-bearing subset, `FasterOmni-full` ($N_{\text{floor}}=24$) achieves **77.73%** (925/1,190) at **3.61×** speedup vs. `OmniZip` **78.49%** (934/1,190) at **1.08×** (exact two-sided McNemar $p=0.380$). On the full 1,322-question cohort, `FasterOmni-full` ($N_{\text{floor}}=24$) vs. `Qwen2.5-Omni-7B` shows no statistically significant accuracy drop (two-sided McNemar / cluster-permutation $p=0.063$).
+> \* On the 1,190-question paired audio-bearing subset, `FasterOmni-full` ($N_{\text{floor}}=24$) reaches **77.73%** (`925/1,190`) at **3.61×** speedup vs. `OmniZip` **78.49%** (`934/1,190`) at **1.08×** (exact two-sided McNemar $p=0.380$). Across datasets, `FasterOmni-full` ($N_{\text{floor}}=24$) achieves **4.04×** on Video-MME (`75.68%`), **3.26×** on NExT-QA (`82.16%`), and **1.95×** on MVBench (`66.81%`).
 
-<p align="center">
-  <img src="assets/pareto_videomme.png" alt="Video-MME N_floor Accuracy-Speedup Pareto Frontier" width="88%">
-</p>
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="assets/baseline_comparison.png" alt="Main Baseline Comparison" width="100%">
+      <br><sub><b>Fig. 3 ·</b> End-to-end accuracy vs. wall-clock speedup across all baselines.</sub>
+    </td>
+    <td width="50%" align="center">
+      <img src="assets/pareto_videomme.png" alt="Video-MME N_floor Pareto Frontier" width="100%">
+      <br><sub><b>Fig. 5 ·</b> Accuracy–speedup Pareto frontier over <i>N</i><sub>floor</sub> on Video-MME (518 Qs).</sub>
+    </td>
+  </tr>
+</table>
 
-### Video-MME $N_{\text{floor}}$ Sweep (518 Questions)
+<details>
+<summary><b>View full Video-MME <i>N</i><sub>floor</sub> sweep table (518 questions)</b></summary>
+
+<br>
 
 | Configuration | $N_{\text{floor}}$ | Accuracy | Wall Time | Speedup vs. Qwen | Mean Input Frames |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -44,41 +104,13 @@ Evaluated on the frozen 30–180s holdout cohort (518 Video-MME + 566 NExT-QA + 
 | `fasteromni_full_nf20` | 20 | 73.75% (382/518) | 881.2 s | 4.32× | 19.28 |
 | **`fasteromni_full_nf24`** | **24** | **75.68% (392/518)** | **944.4 s** | **4.04×** | **21.10** |
 
----
-
-## Repository Structure
-
-```text
-FasterOmni/
-├── fasteromni/                  # Core system package (§4.1–§4.4)
-│   ├── pipeline.py              # End-to-end FasterOmniPipeline & dual-threshold gating
-│   ├── encoder_cache.py         # Cross-question multimodal EncoderCache
-│   ├── prefetch_buffer.py       # Process-isolated asynchronous PrefetchRingBuffer
-│   ├── cpu_worker.py            # Spawn/Pipe CPU media worker
-│   ├── cpu_prepare.py           # Model-free frame selection & media preparation
-│   ├── time_alignment.py        # Video-audio temporal alignment
-│   ├── token_manager.py         # Unified visual-token reduction dispatcher
-│   ├── modules/                 # Zero-decode GOP parser & Seek-first I-frame decoder
-│   └── token_plugins/           # VTW19, 25-question KL calibration, Qwen bridge
-├── baselines/                   # Head-to-head comparison methods
-│   ├── fastv/                   # FastV K=2 R=50% + upstream AST parity verifier
-│   ├── focus/                   # FOCUS BLIP-ITM frame-selection subprocess adapter
-│   ├── omnizip/                 # OmniZip joint audio-visual token compression
-│   └── divprune/                # DivPrune max-min visual token selection
-├── analysis/
-│   └── codecsight_mv_audit/     # §3 Table 1: PyAV motion-vector availability audit (MVBench 500)
-├── eval/                        # Unified GPU evaluation runner & 766-video offline verifier
-├── configs/                     # Declarative paper hyperparameters (YAML)
-├── data/                        # Frozen 1,322-question manifests & SHA256 provenance (no media)
-├── results/                     # Verified summary JSONs & compact per-question records (< 1.2 MB)
-├── scripts/                     # One-command demo, kick-the-tires, eval, and figure reproduction
-├── assets/                      # Architecture and result figures
-└── tests/                       # Unit, gating-regression, and packaging smoke tests
-```
+</details>
 
 ---
 
-## Installation
+## 🚀 Quick Start
+
+### Installation
 
 ```bash
 python3 -m venv .venv
@@ -86,15 +118,11 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-For CPU-only verification, unit testing, and paper figure reproduction (no GPU or model weights required), install the package dependencies with `pip install -e ".[dev]"` (CPU-only PyTorch wheel works; `ffmpeg` CLI is used by the isolated-worker fixture test).
+> For CPU-only verification, unit testing, and paper figure reproduction (no GPU or model weights required), `pip install -e ".[dev]"` with a CPU PyTorch wheel + system `ffmpeg` CLI is sufficient.
 
----
+### 1. Kick the Tires (CPU-Only, ~15s)
 
-## Quick Start
-
-### 1. Kick the Tires (CPU-only, ~15 seconds)
-
-Runs the full unit & regression test suite (`17` tests / `575` subtests), dual-threshold gating dry-run demo, 1,322-question / 766-video manifest integrity verification, and regenerates all 7 paper figures directly from `results/`:
+Runs all `17` unit/regression tests (`575` subtests), dual-threshold gating dry-run, 1,322-question / 766-video manifest integrity checks, and regenerates all 7 paper figures directly from `results/`:
 
 ```bash
 ./scripts/kick_the_tires.sh
@@ -103,14 +131,14 @@ Runs the full unit & regression test suite (`17` tests / `575` subtests), dual-t
 ### 2. Inspect Dual-Threshold Gating on Any Video (CPU Dry-Run)
 
 ```bash
-# Synthetic 30-GOP inspection
+# Synthetic 30-GOP routing check
 python3 scripts/demo.py --dry-run --gop-count 30 --n-min 4 --n-floor 24
 
-# Real video file GOP inspection (no GPU needed)
+# Inspect a real MP4/MKV container without GPU
 python3 scripts/demo.py --dry-run --video /path/to/video.mp4
 ```
 
-### 3. Single-Video Multi-Turn QA Inference (Single 24–32 GB GPU)
+### 3. Single-Video Multi-Turn QA Inference (24–32 GB GPU)
 
 ```bash
 python3 scripts/demo.py \
@@ -120,21 +148,77 @@ python3 scripts/demo.py \
   --question "What happens right after the transition?"
 ```
 
-### 4. Reproduce Paper Figures & Benchmarks
+### 4. Reproduce Figures & Benchmarks
 
 ```bash
-# Regenerate all paper PDF/PNG figures from verified results/ (no GPU required)
+# Regenerate all 7 paper figures (PDF + PNG) from verified results/ (no GPU needed)
 ./scripts/reproduce_figures.sh --output-dir outputs/figures
 
 # Run 1,322-question main comparison on GPU
 ./scripts/eval_main_table.sh --data-root /path/to/datasets --model Qwen/Qwen2.5-Omni-7B
 
-# Run Video-MME N_floor sweep (floors = 0, 16, 18, 20, 24) on GPU
+# Run Video-MME N_floor sweep (0, 16, 18, 20, 24) on GPU
 ./scripts/eval_pareto_nfloor.sh --data-root /path/to/datasets --model Qwen/Qwen2.5-Omni-7B
 ```
 
-See [`ARTIFACT.md`](ARTIFACT.md) for detailed hardware/software prerequisites, dataset layout, FOCUS isolated scorer setup, and expected numerical tolerances.
+For dataset preparation, isolated FOCUS BLIP-ITM scorer setup, and expected tolerances across GPUs, see [**ARTIFACT.md**](ARTIFACT.md).
 
-## License
+---
 
-This project is released under the [MIT License](LICENSE).
+## 📂 Repository Structure
+
+<details open>
+<summary><b>Clean modular layout aligned with paper §3–§5</b></summary>
+
+```text
+FasterOmni/
+├── fasteromni/                  # Core inference engine (§4.1–§4.4)
+│   ├── pipeline.py              # FasterOmniPipeline & dual-threshold GOP gating
+│   ├── encoder_cache.py         # Cross-question EncoderCache
+│   ├── prefetch_buffer.py       # Process-isolated PrefetchRingBuffer
+│   ├── cpu_worker.py            # Spawn/Pipe CPU media worker
+│   ├── cpu_prepare.py           # Model-free frame selection & media preparation
+│   ├── time_alignment.py        # Video-audio temporal alignment
+│   ├── token_manager.py         # Unified visual-token reduction dispatcher
+│   ├── modules/                 # Zero-decode GOP parser & Seek-first I-frame decoder
+│   └── token_plugins/           # VTW19, 25-question KL calibration, Qwen bridge
+├── baselines/                   # Head-to-head comparison implementations
+│   ├── fastv/                   # FastV (K=2, R=50%) + upstream AST parity check
+│   ├── focus/                   # FOCUS BLIP-ITM isolated subprocess adapter
+│   ├── omnizip/                 # OmniZip joint audio-visual token compression
+│   └── divprune/                # DivPrune max-min visual token selection
+├── analysis/
+│   └── codecsight_mv_audit/     # §3 Table 1: PyAV motion-vector availability audit
+├── eval/                        # Unified GPU runner & 766-video offline verifier
+├── configs/                     # Declarative YAML configs (default, no-floor, sweep)
+├── data/                        # Frozen 1,322-question manifests & SHA256 provenance
+├── results/                     # Verified JSON/JSONL summaries (< 1.2 MB)
+├── scripts/                     # demo.py, kick_the_tires.sh, eval & figure scripts
+├── assets/                      # Light/dark SVG banners & result figures
+└── tests/                       # Unit, gating-regression & packaging smoke tests
+```
+
+</details>
+
+---
+
+## 📖 Citation
+
+If you find **FasterOmni** useful in your research or deployment, please consider citing:
+
+```bibtex
+@inproceedings{fasteromni2027,
+  title     = {FasterOmni: Training-Free End-to-End Inference Acceleration for Omnimodal Video-Audio LLMs on Resource-Constrained GPUs},
+  author    = {FasterOmni Authors},
+  booktitle = {Under Review},
+  year      = {2027}
+}
+```
+
+## 🙏 Acknowledgements
+
+FasterOmni builds upon and compares against open-source work from [Qwen2.5-Omni](https://huggingface.co/Qwen/Qwen2.5-Omni-7B), **VTW** (AAAI 2025), [FastV](https://github.com/pkunlp-icler/FastV) (ECCV 2024), **FOCUS** (ICLR 2026), **OmniZip** (CVPR 2026), **DivPrune**, **CodecSight** (`arXiv:2604.06036`), and [PyAV](https://github.com/PyAV-Org/PyAV).
+
+## 📄 License
+
+Released under the [MIT License](LICENSE).
