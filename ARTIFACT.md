@@ -1,0 +1,97 @@
+# FasterOmni Artifact Evaluation & Reproduction Guide
+
+This document provides step-by-step instructions to verify the **FasterOmni** artifact, reproduce all paper figures without a GPU, and re-run the full 1,322-question / 766-video benchmark suite on a single 24–32 GB GPU.
+
+---
+
+## 1. Hardware & Software Environment
+
+- **Reference GPU Host**: Single NVIDIA RTX 5090 (32 GB VRAM), Linux x86_64, CUDA 12.x, Python 3.10+.
+- **Minimum GPU Requirement**: Any single 24–32 GB NVIDIA GPU supporting `bfloat16` (e.g., RTX 3090 / 4090 / 5090, A10, L4, A5000).
+- **Core Python Dependencies**: Pinned in [`requirements.txt`](requirements.txt) (`torch==2.10.0`, `transformers==5.3.0`, `av==16.1.0`, `qwen-omni-utils==0.0.9`, `librosa==0.11.0`, `numpy==2.2.6`, `PyYAML`, `matplotlib`, `pytest>=8`).
+- **Base Model**: [`Qwen/Qwen2.5-Omni-7B`](https://huggingface.co/Qwen/Qwen2.5-Omni-7B) (loaded in `bf16`, deterministic greedy decoding, `seed=42`).
+
+---
+
+## 2. Fast Verification ("Kick the Tires", CPU-Only, < 30s)
+
+Before downloading model weights or video datasets, verify the repository packaging, dual-threshold gating logic, manifest integrity, and self-contained paper figure reproduction:
+
+```bash
+./scripts/kick_the_tires.sh
+```
+
+What this script checks:
+1. **`pytest -v`**: Runs [`tests/test_nfloor_gating.py`](tests/test_nfloor_gating.py) and [`tests/test_repo_smoke.py`](tests/test_repo_smoke.py) (`17` tests, `575` subtests covering exact dual-threshold routing, coverage monotonicity, `EncoderCache` parity, and packaging hygiene).
+2. **`scripts/demo.py --dry-run`**: Exercises container GOP parsing and gating dispatch without GPU weights.
+3. **`python3 -m eval.verify_offline_766`**: Verifies the frozen 1,322-question / 766-video manifest counts and SHA256 provenance recorded in [`data/manifest_provenance.json`](data/manifest_provenance.json).
+4. **`./scripts/reproduce_figures.sh`**: Regenerates all 7 paper figures (PDF + PNG) from the verified JSON/JSONL summaries under `results/` and runs automated layout checks.
+
+---
+
+## 3. Paper Claims-to-Artifact Mapping
+
+| Paper Element | Artifact Input / Script | Command |
+| :--- | :--- | :--- |
+| **Table 1** (MVBench 500 motion-vector availability) | `analysis/codecsight_mv_audit/audit_motion_vectors.py` | `python3 analysis/codecsight_mv_audit/audit_motion_vectors.py --help` |
+| **Table 2** (1,322-question main comparison) | `eval/runner.py` (`--suite main`), `results/MAIN_TABLE_1322.json` | `./scripts/eval_main_table.sh --data-root <DATA_ROOT>` |
+| **Fig. 1** (I-frame supply distribution across 766 videos) | `scripts/generate_verified_figures.py` | `./scripts/reproduce_figures.sh --output-dir outputs/figures` |
+| **Fig. 3** (Baseline accuracy vs. speedup comparison) | `scripts/generate_verified_figures.py` | `./scripts/reproduce_figures.sh --output-dir outputs/figures` |
+| **Fig. 4a / 4b** (MVBench gating fallback accuracy & frames) | `scripts/generate_verified_figures.py` | `./scripts/reproduce_figures.sh --output-dir outputs/figures` |
+| **Fig. 5** (Video-MME $N_{\text{floor}}$ Pareto frontier) | `eval/runner.py` (`--suite pareto`), `results/PARETO_VIDEOMME.json` | `./scripts/eval_pareto_nfloor.sh --data-root <DATA_ROOT>` |
+| **Fig. 6** (System component ablation: Gate + VTW19 + Cache + Prefetch) | `scripts/generate_verified_figures.py` | `./scripts/reproduce_figures.sh --output-dir outputs/figures` |
+
+All hyperparameters are declared explicitly in [`configs/`](configs/):
+- [`configs/fasteromni_default.yaml`](configs/fasteromni_default.yaml): $N_{\min}=4$, $N_{\text{floor}}=24$, $K_{\max}=32$, `vtw_layers=19`, `input_reuse=true`, `async_prefetch=true`, `encoder_reuse=true`.
+- [`configs/fasteromni_no_floor.yaml`](configs/fasteromni_no_floor.yaml): $N_{\text{floor}}=0$ high-speed ablation.
+- [`configs/nfloor_sweep.yaml`](configs/nfloor_sweep.yaml): $N_{\text{floor}} \in \{0, 16, 18, 20, 24\}$.
+
+---
+
+## 4. Full GPU Benchmark Reproduction
+
+### 4.1 Dataset Preparation
+
+Due to dataset licensing, video files are not redistributed in this repository. Download the three public benchmarks and place them under a single `<DATA_ROOT>` directory matching the relative `video_path` entries in [`data/expanded_holdout.jsonl`](data/expanded_holdout.jsonl):
+
+- **Video-MME** (518 questions, 30–180s subset)
+- **NExT-QA** (566 questions, 30–180s subset)
+- **MVBench** (238 questions, 30–180s subset)
+
+You can validate media presence and offline GOP statistics against your local `<DATA_ROOT>` before launching GPU runs:
+
+```bash
+python3 -m eval.verify_offline_766 --data-root /path/to/datasets --receipt outputs/offline_766.json
+```
+
+### 4.2 Running Core & Baseline Arms
+
+```bash
+export FASTEROMNI_MODEL=/path/to/Qwen2.5-Omni-7B
+export FASTEROMNI_MEDIA_ROOT=/path/to/datasets
+
+# Small GPU smoke check (e.g., first 10 questions on Video-MME)
+python3 -m eval.runner --suite main --arms qwen_uniform32 fasteromni_full_nf24 --dataset Video-MME --limit 10 --output-dir outputs/gpu_smoke
+
+# Full 1,322-question FasterOmni & token-pruning comparison
+./scripts/eval_main_table.sh --arms qwen_uniform32 fastv_k2_r50 omnizip_joint_audio fasteromni_off_nf24 fasteromni_full_nf24 fasteromni_full
+
+# Full Video-MME N_floor sweep (518 questions)
+./scripts/eval_pareto_nfloor.sh --arms fasteromni_full_nf0 fasteromni_full_nf16 fasteromni_full_nf18 fasteromni_full_nf20 fasteromni_full_nf24
+```
+
+### 4.3 Optional FOCUS (BLIP-ITM) Baseline Setup
+
+Because the FOCUS scorer relies on a separate BLIP-ITM runtime (pinned SeViLA commit `419e7281da60169d98ca7e81dbce10c8d4019b6b` and AKS commit `b0b8a58fedf1d05d78151e2969cecde60e83721d`), FasterOmni runs it in an isolated subprocess to prevent dependency and VRAM conflicts:
+
+1. Create a dedicated virtualenv using [`baselines/focus/requirements-scorer-linux.txt`](baselines/focus/requirements-scorer-linux.txt).
+2. Point `FASTEROMNI_FOCUS_SOURCE_ROOT` to your checkout of the upstream FOCUS/SeViLA/AKS sources and populate a config JSON from [`baselines/focus/scorer_config.example.json`](baselines/focus/scorer_config.example.json).
+3. Pass `--focus-config /path/to/scorer_config.json` when including `focus32` in `--arms`.
+
+---
+
+## 5. Expected Outputs & Tolerances
+
+- **Accuracy**: Deterministic greedy decoding (`seed=42`) yields exact agreement with [`results/MAIN_TABLE_1322.json`](results/MAIN_TABLE_1322.json) on the same PyTorch/CUDA/Transformers versions (up to ±0.15% across different GPU architectures due to `bf16` kernel reduction order).
+- **Wall-Clock Speedup**: Reference RTX 5090 32 GB achieves **3.32×** overall (`2,108.4 s` vs. `6,990.3 s` for `Qwen2.5-Omni-7B`) and **4.04×** on Video-MME (`944.4 s` vs. `3,811.1 s`). Relative speedups may vary slightly with CPU core count, NVMe I/O bandwidth, and GPU generation while preserving the same qualitative ranking (`FasterOmni-full > FasterOmni-off > OmniZip ≈ FastV ≈ Qwen > FOCUS`).
+- **Peak GPU Memory**: `FasterOmni-full` ($N_{\text{floor}}=24$) reduces peak reserved VRAM from `30.05 GiB` to `24.58 GiB` (`19.71 GiB` peak allocated), fitting comfortably within 24–32 GB single-GPU workstations.

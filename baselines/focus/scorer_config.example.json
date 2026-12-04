@@ -1,0 +1,12 @@
+{
+  "mode": "official",
+  "worker_python": "/absolute/path/to/isolated-scorer-env/bin/python",
+  "checkpoint": "/absolute/path/to/model_large_retrieval_coco.pth",
+  "checkpoint_sha256": "REQUIRED_AFTER_EXPLICIT_WEIGHT_DOWNLOAD",
+  "tokenizer_dir": "/absolute/path/to/local/bert-base-uncased",
+  "tokenizer_sha256": {"vocab.txt": "REQUIRED_AUDITED_VOCAB_SHA256"},
+  "device": "cuda:0",
+  "batch_size": 32,
+  "startup_timeout_seconds": 180,
+  "timeout_seconds": 120
+}

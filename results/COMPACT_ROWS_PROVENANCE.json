@@ -1,0 +1,26 @@
+{
+  "formal/Video-MME/fasteromni_full_nf24/per_sample.jsonl": {
+    "source_sha256": "6c4b3946b171995a411fc41ce0e93101aa3b06a9a73431c0ce79e1dcef829da3",
+    "compact_sha256": "2419771e9cdfd04c68203fbb5063dd05aa83ea1122e35d01c7a7b331db0c40d5"
+  },
+  "reference/formal/Video-MME/qwen_uniform32/per_sample.jsonl": {
+    "source_sha256": "8ad873959b945354a1ae8d79e1998cb1eac551731f56ca0d5b1aeb834b8f579b",
+    "compact_sha256": "b48055d4255f6631f8fffe3132fad679c00fb0d8d98581aa7328a76aa068cb2a"
+  },
+  "formal/NExT-QA/fasteromni_full_nf24/per_sample.jsonl": {
+    "source_sha256": "04208420e788e3a8a27ef6471a30344cde15e98049b18b10a5504242b9288481",
+    "compact_sha256": "3c2fb928e1d1fb226f04338a9ffff927c99da7e2fbac78568ff0075cd62235a8"
+  },
+  "reference/formal/NExT-QA/qwen_uniform32/per_sample.jsonl": {
+    "source_sha256": "dcc0cc4f72fc790e6fd34363f08c71e22bc6fa279fc8908a6ab9bd8f350a4a67",
+    "compact_sha256": "1b0fcd0445d516c558496a2d1c6c4d32ce4c0d763392b24cf996698e03d8c36c"
+  },
+  "formal/MVBench/fasteromni_full_nf24/per_sample.jsonl": {
+    "source_sha256": "8eb6535c60680b32410374c90a979c7482f7340fae3571b97696b60b19d8dcb2",
+    "compact_sha256": "04f220ba7388fb8ef67a9624fc1e106110889cac49ad8378f8f4ca65b72d0589"
+  },
+  "reference/formal/MVBench/qwen_uniform32/per_sample.jsonl": {
+    "source_sha256": "47333876fc0bf22bd38d7471e45abe10cfae11968de384c695fd8bccc608158c",
+    "compact_sha256": "39d9180a2f17c59bbc6790d0ccd0c91f44e262708acec9919642da0fecbfbbb5"
+  }
+}

@@ -1,0 +1,29 @@
+# Reuse the server's RTX5090-compatible torch2.10/torchvision; never downgrade it.
+# Install only inside a dedicated /usr/bin/python3 -m venv --system-site-packages.
+transformers==4.28.1
+tokenizers==0.13.3
+huggingface-hub==0.36.2
+timm==0.4.12
+omegaconf==2.3.0
+fairscale==0.4.4
+iopath==0.1.10
+antlr4-python3-runtime==4.9.3
+portalocker==3.2.0
+PyYAML==6.0.3
+numpy==1.26.4
+pandas==2.2.3
+Pillow==11.3.0
+requests==2.32.5
+packaging==25.0
+filelock==3.19.1
+regex==2025.9.18
+tqdm==4.67.1
+fsspec==2025.9.0
+certifi==2025.8.3
+charset-normalizer==3.4.3
+idna==3.10
+urllib3==2.5.0
+python-dateutil==2.9.0.post0
+pytz==2025.2
+tzdata==2025.2
+six==1.17.0

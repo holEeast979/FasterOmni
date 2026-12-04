@@ -1,0 +1,12 @@
+torch==2.10.0
+torchvision==0.25.0
+transformers==5.3.0
+accelerate
+numpy==2.2.6
+av==16.1.0
+qwen-omni-utils==0.0.9
+librosa==0.11.0
+Pillow
+PyYAML
+matplotlib
+pytest>=8

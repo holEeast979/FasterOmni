@@ -1,0 +1,10 @@
+n_min: 4
+n_floor: 24
+max_frames: 32
+frame_keep_ratio: 0.5
+token_module: vtw
+vtw_layers: 19
+input_reuse: true
+async_prefetch: true
+encoder_reuse: true
+seed: 42
