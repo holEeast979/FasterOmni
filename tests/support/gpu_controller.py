@@ -434,7 +434,7 @@ def main():
     parser.add_argument('--execute-gpu', action='store_true')
     parser.add_argument('--authorization', required=True)
     parser.add_argument('--result', type=Path, required=True)
-    parser.add_argument('--fixed-best-nfloor', type=int, choices=FLOORS)
+    parser.add_argument('--fixed-best-nfloor', type=int, choices=FLOORS, default=24)
     parser.add_argument('--auto-shutdown', action='store_true')
     parser.add_argument('--mode', choices=('controller', 'child'), default='controller', help=argparse.SUPPRESS)
     parser.add_argument('--phase', choices=PHASES, help=argparse.SUPPRESS)

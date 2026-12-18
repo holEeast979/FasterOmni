@@ -983,10 +983,14 @@ class SparseInferencePipeline:
     ) -> SelectedFrames:
         # === Step 1: GOP 解析 ===
         self._ensure_open()
+        try:
+            from .modules.audio_energy import extract_audio_energy_per_gop
+        except ImportError as error:
+            raise NotImplementedError(
+                "Exploratory audio_energy / semantic_selector modules are archived and not part of the FasterOmni release pipeline."
+            ) from error
         configure_media_runtime(preload_video_dependencies=True)
-        # Archived AV-LRM path requires the real server sparse implementation.
         from .modules.sparse import score_gops, select_gops, get_selection_summary
-        from .modules.audio_energy import extract_audio_energy_per_gop
         t0 = time.perf_counter()
         gop_analysis = parse_gops(video_path)
         gop_parse_ms = (time.perf_counter() - t0) * 1000
@@ -1329,8 +1333,13 @@ class SparseInferencePipeline:
                     g.end_time_sec or 0 for g in sel_gops)
 
         elif strategy in ("iframe_semantic", "iframe_semantic_safe"):
+            try:
+                from .semantic_selector import score_images
+            except ImportError as error:
+                raise NotImplementedError(
+                    "Exploratory audio_energy / semantic_selector modules are archived and not part of the FasterOmni release pipeline."
+                ) from error
             from PIL import Image
-            from .semantic_selector import score_images
             # Candidate generation stays cheap and temporally covered. The
             # frozen MobileCLIP probe sees low-resolution previews; full Qwen
             # visual encoding is applied only to selected GOPs.
@@ -1839,7 +1848,7 @@ class SparseInferencePipeline:
                          gop_filter_mode="fixed", min_gop_frames=10, min_frames=8,
                          question_weight_mode="fixed", question_type="", *, token_module=None,
                          vtw_layers=None, visual_keep_ratio=None, audio_keep_ratio=None,
-                         skip_audio=False, prefetch_handle=None, n_floor: int = 0):
+                         skip_audio=False, prefetch_handle=None, n_floor: int = 24):
         """Both gate routes consume the same prepared/cache/prefetch interface."""
         kwargs = dict(video_path=video_path, question=question, n_min=n_min, strategy=strategy,
                       keep_ratio=keep_ratio, max_frames=max_frames, seed=seed, skip_audio=skip_audio,

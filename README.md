@@ -38,7 +38,7 @@
 
 | **3.32× End-to-End Speedup** | **−5.47 GiB Peak Reserved VRAM** | **Zero Retraining** | **No Significant Accuracy Drop** |
 | :---: | :---: | :---: | :---: |
-| `2,108.4 s` vs. `6,990.3 s` across 1,322 questions (up to `4.04×` on Video-MME) | Drops from `30.05 GiB` to `24.58 GiB` (`19.71 GiB` alloc), fitting 24–32 GB GPUs | Pure plug-and-play inference pipeline; zero fine-tuning or weight edits | `76.85%` vs. `78.21%` baseline (cluster-permutation / McNemar $p = 0.063$) |
+| `2,108.4 s` vs. `6,990.3 s` across 1,322 questions (up to `4.04×` on Video-MME) | `19.71 GiB` allocated / `24.58 GiB` reserved on an RTX 5090 (32 GB), down from `30.05 GiB` reserved | Pure plug-and-play inference pipeline; zero fine-tuning or weight edits | `76.85%` vs. `78.21%` baseline (cluster-permutation / McNemar $p = 0.063$) |
 
 - **Zero-Decode Dual-Threshold I-Frame Supply Gating (§4.1–4.2)** — Probes container-level GOP/keyframe tables *before* decoding. Videos with insufficient keyframe supply ($K_{\text{base}} < N_{\min}=4$, e.g., single-GOP clips) fall back cleanly to uniform sparse decoding, while mid-sparse videos ($7 \le M_{\text{valid}} < 48$) receive a temporal-coverage floor ($N_{\text{floor}}=24$) via Seek-first I-frame extraction.
 - **Layer-19 Visual Token Withdrawal (`VTW19`, §4.3)** — Withdraws redundant visual tokens at decoder layer 19 (selected via frozen 25-question KL calibration, $\text{KL}=0.0024$) while keeping audio and text tokens intact.
@@ -64,7 +64,7 @@
 
 ## 📊 Benchmarks
 
-Evaluated on the frozen 30–180s holdout cohort (**1,322 questions / 766 videos**: 518 Video-MME + 566 NExT-QA + 238 MVBench; 1,190 audio-bearing questions; `seed=20261111`, up to 2 questions/video) on a single **NVIDIA RTX 5090 (32 GB)** with `Qwen2.5-Omni-7B` (`bf16`, deterministic greedy decoding). All entries match [`results/MAIN_TABLE_1322.json`](results/MAIN_TABLE_1322.json) and [`results/PARETO_VIDEOMME.json`](results/PARETO_VIDEOMME.json).
+We evaluated `Qwen2.5-Omni-7B` (`bf16`, deterministic greedy decoding) on a single **NVIDIA RTX 5090 (32 GB)** using the frozen cohort of **1,322 questions across 766 videos**. The 30–180 s filter applies to Video-MME (518 questions / 259 videos) and NExT-QA (566 questions / 283 videos). The full frozen MVBench cohort (238 questions / 224 videos) preserves short clips for evaluating keyframe scarcity and fallback behavior. The cohort includes 1,190 audio-bearing questions and uses `seed=20261111` with up to two questions per video. See [`results/MAIN_TABLE_1322.json`](results/MAIN_TABLE_1322.json) and [`results/PARETO_VIDEOMME.json`](results/PARETO_VIDEOMME.json).
 
 | Method | Cohort | Accuracy | Wall Time | End-to-End Speedup | Peak VRAM (Alloc / Resv) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
@@ -122,7 +122,7 @@ pip install -e ".[dev]"
 
 ### 1. Kick the Tires (CPU-Only, ~15s)
 
-Runs all `17` unit/regression tests (`575` subtests), dual-threshold gating dry-run, 1,322-question / 766-video manifest integrity checks, and regenerates all 7 paper figures directly from `results/`:
+Runs the unit and regression tests, a dual-threshold gating dry run, and manifest integrity checks for all 1,322 questions across 766 videos. It also regenerates all 7 paper figures from `results/`.
 
 ```bash
 ./scripts/kick_the_tires.sh
@@ -161,7 +161,7 @@ python3 scripts/demo.py \
 ./scripts/eval_pareto_nfloor.sh --data-root /path/to/datasets --model Qwen/Qwen2.5-Omni-7B
 ```
 
-For dataset preparation, isolated FOCUS BLIP-ITM scorer setup, and expected tolerances across GPUs, see [**ARTIFACT.md**](ARTIFACT.md).
+Both benchmark commands run the external FOCUS baseline when you provide the optional `--focus-config` argument. For dataset preparation, FOCUS scorer setup, and expected tolerances across GPUs, see [**ARTIFACT.md**](ARTIFACT.md).
 
 ---
 

@@ -1,0 +1,118 @@
+{
+  "panel_a": {
+    "Qwen baseline": {
+      "queries": 1322,
+      "wall_s": 6990.329338427633,
+      "speedup": 1.0,
+      "gpu_generate_s": 2012.5338452383876,
+      "processor_prompt_s": 787.4432141929865,
+      "host_decode_wait_s": 4190.352278996259,
+      "aux_blip_s": 0.0
+    },
+    "FastV": {
+      "queries": 1322,
+      "wall_s": 6651.253288321197,
+      "speedup": 1.0509792719368864,
+      "gpu_generate_s": 1637.1822043322027,
+      "processor_prompt_s": 798.3501120135188,
+      "host_decode_wait_s": 4215.720971975476,
+      "aux_blip_s": 0.0
+    },
+    "FOCUS": {
+      "queries": 1322,
+      "wall_s": 11273.76501845941,
+      "speedup": 0.6200527797928931,
+      "gpu_generate_s": 2167.1040521748364,
+      "processor_prompt_s": 809.4248970001936,
+      "host_decode_wait_s": 2659.6250661872327,
+      "aux_blip_s": 5637.611003097147
+    },
+    "FasterOmni-off": {
+      "queries": 1322,
+      "wall_s": 4596.810205370188,
+      "speedup": 1.5206913111751352,
+      "gpu_generate_s": 1355.771693032235,
+      "processor_prompt_s": 686.2831840589643,
+      "host_decode_wait_s": 2554.7553282789886,
+      "aux_blip_s": 0.0
+    },
+    "FasterOmni-full": {
+      "queries": 1322,
+      "wall_s": 2108.4250631667674,
+      "speedup": 3.3154269793816846,
+      "gpu_generate_s": 1029.4352434761822,
+      "processor_prompt_s": 701.5255729220808,
+      "host_decode_wait_s": 377.4642467685044,
+      "aux_blip_s": 0.0
+    }
+  },
+  "panel_b": {
+    "Qwen baseline": {
+      "turn_1": {
+        "request_s": 5.331316805210152,
+        "gpu_generate_s": 1.5950797013536417,
+        "host_processor_s": 3.73623710385651
+      },
+      "turn_2": {
+        "request_s": 5.715155635002277,
+        "gpu_generate_s": 1.5982024116213802,
+        "host_processor_s": 4.1169532233808965
+      }
+    },
+    "FasterOmni-off": {
+      "turn_1": {
+        "request_s": 3.273911045629719,
+        "gpu_generate_s": 1.0459093317161683,
+        "host_processor_s": 2.228001713913551
+      },
+      "turn_2": {
+        "request_s": 3.647695049576515,
+        "gpu_generate_s": 1.0517970605974467,
+        "host_processor_s": 2.5958979889790683
+      }
+    },
+    "FasterOmni-full": {
+      "turn_1": {
+        "request_s": 1.7881242610822372,
+        "gpu_generate_s": 1.0414966332505076,
+        "host_processor_s": 0.7466276278317296
+      },
+      "turn_2": {
+        "request_s": 1.013299139826257,
+        "gpu_generate_s": 0.4708808831495347,
+        "host_processor_s": 0.5424182566767223
+      }
+    }
+  },
+  "per_sample_sha256": {
+    "Qwen baseline": {
+      "Video-MME": "8ad873959b945354a1ae8d79e1998cb1eac551731f56ca0d5b1aeb834b8f579b",
+      "NExT-QA": "dcc0cc4f72fc790e6fd34363f08c71e22bc6fa279fc8908a6ab9bd8f350a4a67",
+      "MVBench": "47333876fc0bf22bd38d7471e45abe10cfae11968de384c695fd8bccc608158c"
+    },
+    "FastV": {
+      "Video-MME": "e69c6bd9d72b82a220ed86d625282915f217751b67f5e9fe88ab41187de904bb",
+      "NExT-QA": "a794a82351ed5c9fa11bf62c0828e2d53da9fb54bda627b3c003544c54f83f32",
+      "MVBench": "e77bc1a326fc72910652201809424fd9eacbb4bb0a731d59a9635cc44857a87b"
+    },
+    "FOCUS": {
+      "Video-MME": "42d636c47d5b6b3c5b4f39142f5234bb6353898976d2e9549eee5251438b23d6",
+      "NExT-QA": "283cc213bb41e7ca7a0e4b22256603d30cc8ccf84a0788fd3663ef32644da07a",
+      "MVBench": "6f1c2f8a18a6f59c84bf5e2da6690c85b9b4fbfc7630cb837889b557b578c0a8"
+    },
+    "FasterOmni-off": {
+      "Video-MME": "39697bd9e6d0993f09cfc4fa919a638afd88c1bb0b5ce3244e4593b6a6aac121",
+      "NExT-QA": "75efbf689ab688bfb65b009937a227e0929fe01939fa57b8a55936730886db2e",
+      "MVBench": "70ac83a2fc358dcf8f23073a8c936694f6adeb607f94192e4d445096d2c790ed"
+    },
+    "FasterOmni-full": {
+      "Video-MME": "6c4b3946b171995a411fc41ce0e93101aa3b06a9a73431c0ce79e1dcef829da3",
+      "NExT-QA": "04208420e788e3a8a27ef6471a30344cde15e98049b18b10a5504242b9288481",
+      "MVBench": "8eb6535c60680b32410374c90a979c7482f7340fae3571b97696b60b19d8dcb2"
+    }
+  },
+  "paired_videos": 556,
+  "paired_queries": 1112,
+  "turn2_speedup": 5.640146537558705,
+  "full_gpu_turn2_reduction_pct": 54.78805517787254
+}

@@ -4,7 +4,7 @@ from .common import UnsupportedInterfaceError
 
 
 def create_plugin(name: str, *, keep_ratio: float = 0.7, audio_keep_ratio: float = 0.7,
-                  vtw_layers: int = 11, omnizip_mode: str = "joint", max_pairwise_bytes: int = 512 * 1024 * 1024):
+                  vtw_layers: int = 19, omnizip_mode: str = "joint", max_pairwise_bytes: int = 512 * 1024 * 1024):
     if name in {"baseline", "current"}:
         return None
     if name == "vtw":

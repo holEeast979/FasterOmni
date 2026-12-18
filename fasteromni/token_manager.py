@@ -7,6 +7,7 @@ import math
 import torch
 
 from .token_plugins.common import exact_token_masks
+from .token_plugins.factory import create_plugin
 
 
 class TokenModuleNotApplicable(ValueError):
@@ -24,7 +25,7 @@ class TokenModuleConfig:
     legacy_score_k: int = 8
 
     def __post_init__(self):
-        if self.mode not in {"none", "vtw", "omnizip_visual", "omnizip_joint", "legacy", "fastv"}:
+        if self.mode not in {"none", "vtw", "omnizip_visual", "omnizip_joint", "legacy", "fastv", "divprune"}:
             raise ValueError(f"Unknown token module: {self.mode}")
         if isinstance(self.completed_full_layers, bool) or self.completed_full_layers < 1:
             raise ValueError("VTW completed_full_layers must be a positive integer")
@@ -60,6 +61,8 @@ class TokenModuleManager:
         if config.mode == "vtw":
             from .token_plugins.vtw import VTWAdapter
             return VTWAdapter(config.completed_full_layers)
+        if config.mode == "divprune":
+            return create_plugin(config.mode, keep_ratio=config.visual_keep_ratio)
         if config.mode in {"omnizip_visual", "omnizip_joint"}:
             from baselines.omnizip.omnizip import OmniZipSelector
             from .token_plugins.qwen_bridge import QwenTokenBridge
@@ -78,7 +81,7 @@ class TokenModuleManager:
         stats = dict(token_module=config.mode, applied=config.mode != "none", original_vis_tokens=before_visual,
                      kept_vis_tokens=before_visual, original_audio_tokens=before_audio, audio_tokens_after=before_audio,
                      effective_vtw_completed_layers=config.completed_full_layers if config.mode == "vtw" else None,
-                      effective_visual_keep_ratio=config.visual_keep_ratio if config.mode in {"omnizip_visual", "omnizip_joint", "legacy", "fastv"} else None,
+                     effective_visual_keep_ratio=config.visual_keep_ratio if config.mode in {"omnizip_visual", "omnizip_joint", "legacy", "fastv", "divprune"} else None,
                      effective_audio_keep_ratio=config.audio_keep_ratio if config.mode == "omnizip_joint" else None)
         self._active = True
         adapter = None
@@ -115,7 +118,9 @@ class TokenModuleManager:
                     with adapter.request(input_ids=inputs["input_ids"], visual_mask=visual, timeline=timeline,
                                          media_identity=media_identity, audio_salience_provider=audio_salience_provider):
                         yield stats
-                    if adapter.stats.get("identity") is not True and adapter.stats.get("guidance_grouping") != "real_time_windows":
+                    if (config.mode in {"omnizip_visual", "omnizip_joint"}
+                            and adapter.stats.get("identity") is not True
+                            and adapter.stats.get("guidance_grouping") != "real_time_windows"):
                         raise RuntimeError("OmniZip compression requires explicit real-time window metadata")
         finally:
             try:

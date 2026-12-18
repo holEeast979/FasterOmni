@@ -30,7 +30,7 @@ _PIPELINE_SELECTORS = {"_prepare_gated", "_prepare_baseline", "_select_baseline"
 _TIMELINE_LIMIT = 256
 _SELECTOR_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "_prepare_gated": {
-        "n_min": 4, "strategy": "iframe_uniform", "keep_ratio": .5,
+        "n_min": 4, "n_floor": 0, "strategy": "iframe_uniform", "keep_ratio": .5,
         "max_frames": 32, "seed": 42, "skip_audio": False,
         "gop_filter_mode": "fixed", "min_gop_frames": 10, "min_frames": 8,
         "question_weight_mode": "fixed", "question_type": "",
@@ -50,6 +50,7 @@ _SELECTOR_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "min_frames": 8,
     },
     "_select_naive": {
+        "n_floor": 0,
         "strategy": "uniform",
         "keep_ratio": 0.5,
         "max_frames": 32,

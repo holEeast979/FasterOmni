@@ -22,6 +22,8 @@ from eval.arm_config import MAIN_ARMS, Arm
 from eval.evaluator import RealRuntime, digest
 from fasteromni import pipeline
 from fasteromni.cpu_worker import IsolatedCPUWorker
+from fasteromni.encoder_cache import EncoderCacheHook
+from fasteromni.prefetch_buffer import PrefetchRingBuffer
 from tests.support.gpu_controller import Status, TOTAL, package, run_stages, validate_result
 from tests.support.gpu_export_monitor import extract_verified
 from tests.support.gpu_reporting import select_nfloor, verify_parity
@@ -148,7 +150,9 @@ class RetentionTests(unittest.TestCase):
     def test_public_and_evaluator_preparation_forward_floor(self):
         with pipeline.SparseInferencePipeline(prefetch_capacity=0) as pipe:
             with patch.object(pipe, '_execute_prepared') as execute:
-                for method in (pipe.run_iframe_gated, pipe.run_naive):
+                for method, default_floor in ((pipe.run_iframe_gated, 24), (pipe.run_naive, 0)):
+                    method('video.mp4', 'question')
+                    self.assertEqual(execute.call_args.args[3]['n_floor'], default_floor)
                     method('video.mp4', 'question', n_floor=20)
                     self.assertEqual(execute.call_args.args[3]['n_floor'], 20)
         runtime = RealRuntime.__new__(RealRuntime)
@@ -158,6 +162,44 @@ class RetentionTests(unittest.TestCase):
             runtime.arm = replace(runtime.arm, selector=selector)
             runtime.prefetch({'video_path': 'video.mp4'})
             self.assertEqual(runtime.pipe.prefetch_video.call_args.kwargs['n_floor'], 20)
+
+
+class CacheTests(unittest.TestCase):
+    def test_video_cache_retains_only_pooled_features(self):
+        import torch
+        from transformers.modeling_outputs import BaseModelOutputWithPooling
+
+        pooled = torch.tensor([[0.0, -0.0, 1.5]], dtype=torch.bfloat16)
+        output = BaseModelOutputWithPooling(last_hidden_state=torch.ones((4, 8)), pooler_output=pooled)
+        video_encoder = Mock(return_value=output)
+        thinker = SimpleNamespace(get_video_features=video_encoder, get_audio_features=Mock())
+        cache = EncoderCacheHook(SimpleNamespace(thinker=thinker))
+        cache.enable()
+        self.addCleanup(cache.disable, clear_cache=True)
+        pixels = torch.zeros((4, 2))
+        grid = torch.tensor([[1, 2, 2]])
+        with cache.active_cache_key('video'):
+            miss = thinker.get_video_features(pixels, grid, return_dict=True)
+            hit = thinker.get_video_features(pixels, grid, return_dict=True)
+
+        self.assertIs(miss, output)
+        self.assertIsNotNone(miss.last_hidden_state)
+        self.assertIsInstance(hit, BaseModelOutputWithPooling)
+        self.assertIsNone(hit.last_hidden_state)
+        self.assertNotIn('last_hidden_state', hit)
+        self.assertTrue(torch.equal(hit.pooler_output.view(torch.uint8), pooled.view(torch.uint8)))
+        self.assertNotEqual(hit.pooler_output.data_ptr(), pooled.data_ptr())
+        self.assertEqual(cache.stats()['resident_bytes'], pooled.numel() * pooled.element_size())
+        self.assertEqual(video_encoder.call_count, 1)
+
+    def test_prefetch_key_normalizes_zero_floor(self):
+        for selector in ('_prepare_gated', '_select_naive'):
+            with self.subTest(selector=selector):
+                omitted = PrefetchRingBuffer._make_key('video.mp4', selector, {}, False)
+                zero = PrefetchRingBuffer._make_key('video.mp4', selector, {'n_floor': 0}, False)
+                default = PrefetchRingBuffer._make_key('video.mp4', selector, {'n_floor': 24}, False)
+                self.assertEqual(omitted, zero)
+                self.assertNotEqual(default, zero)
 
 
 class SpawnTests(unittest.TestCase):

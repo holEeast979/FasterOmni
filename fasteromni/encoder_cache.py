@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import contextvars
 from contextlib import contextmanager
-from dataclasses import dataclass, is_dataclass
+from dataclasses import dataclass, fields, is_dataclass, replace
 import functools
 import gc
 import hashlib
@@ -31,7 +31,7 @@ from typing import Any, Dict, Iterable, Optional, Sequence, Tuple
 import torch
 
 
-def _safe_detach(result: Any) -> Any:
+def _safe_detach(result: Any, *, drop_last_hidden_state: bool = False) -> Any:
     """Keep pure feature copies with their native container/return type."""
     if torch.is_tensor(result):
         return result.detach().clone()
@@ -40,10 +40,29 @@ def _safe_detach(result: Any) -> Any:
         return type(result)(*values) if hasattr(result, "_fields") else tuple(values)
     if isinstance(result, list):
         return [_safe_detach(value) for value in result]
+    if is_dataclass(result):
+        values = {
+            field.name: _safe_detach(getattr(result, field.name))
+            for field in fields(result)
+            if field.init and not (drop_last_hidden_state and field.name == "last_hidden_state")
+        }
+        if drop_last_hidden_state:
+            values["last_hidden_state"] = None
+        return replace(result, **values)
     if isinstance(result, Mapping):
-        values = {key: _safe_detach(value) for key, value in result.items()}
-        return type(result)(**values) if is_dataclass(result) else type(result)(values)
+        return type(result)({
+            key: None if drop_last_hidden_state and key == "last_hidden_state" else _safe_detach(value)
+            for key, value in result.items()
+        })
     return result
+
+
+def _slim_video_output(result: Any) -> Any:
+    """Cache pooled visual tokens without their unmerged encoder states."""
+    return _safe_detach(result, drop_last_hidden_state=(
+        getattr(result, "pooler_output", None) is not None
+        and getattr(result, "last_hidden_state", None) is not None
+    ))
 
 
 def _audio_signature(value: Any) -> Any:
@@ -78,6 +97,8 @@ def _tensor_bytes(value: Any) -> int:
         return value.numel() * value.element_size()
     if isinstance(value, Mapping):
         return sum(_tensor_bytes(item) for item in value.values())
+    if is_dataclass(value):
+        return sum(_tensor_bytes(getattr(value, field.name)) for field in fields(value))
     if isinstance(value, (tuple, list)):
         return sum(_tensor_bytes(item) for item in value)
     return 0
@@ -372,7 +393,7 @@ class EncoderCacheHook:
             cached = self._entry_for_store(cache_key)
             if cached is None:
                 return result
-            cached.video_embeds = _safe_detach(result)
+            cached.video_embeds = _slim_video_output(result)
             cached.video_grid_thw = _clone_meta(video_grid_thw)
             cached.video_input_shape = _tensor_shape(pixel_values_videos)
             cached.last_access_at = time.perf_counter()

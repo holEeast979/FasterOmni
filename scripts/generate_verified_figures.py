@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Render the I-frame distribution, compression example, main comparison, and Video-MME sweep."""
+"""Render the FasterOmni paper figures from verified results."""
 from __future__ import annotations
 
 import argparse
@@ -11,14 +11,14 @@ from pathlib import Path
 from statistics import mean, median
 from generate_figures_v2 import (
     BLUE, GRID, INK, PAPER_WIDTH, SLATE, TEAL, annotate_value, clean_axis,
-    configure_style, plot_component_contribution, plot_gating_effect,
+    configure_style, plot_gating_effect,
     validate_layout as validate_bar_labels,
 )
 from figure_layout import validate_layout
 import matplotlib.pyplot as plt
 from matplotlib.font_manager import FontProperties
 from matplotlib.lines import Line2D
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Patch
 from matplotlib.transforms import ScaledTranslation
 
 
@@ -427,12 +427,104 @@ def annotate_sweep(ax, row, text, offset, *, font, ha="center", selected=False):
                 fontproperties=properties, bbox=bbox, zorder=6)
 
 
+def plot_component_contribution(results_dir):
+    metrics_path = results_dir / "FIG6_METRICS.json"
+    if not metrics_path.is_file():
+        metrics_path = RESULTS / metrics_path.name
+    metrics = json.loads(metrics_path.read_text())
+    stages = (
+        ("gpu_generate_s", "GPU model.generate", BLUE),
+        ("processor_prompt_s", "Processor & prompt", "#7FB3D5"),
+        ("host_decode_wait_s", "Host decode & wait", "#9AA5B1"),
+        ("aux_blip_s", "Aux. FOCUS selection", "#D95F02"),
+    )
+    fig = plt.figure(figsize=(PAPER_WIDTH, 2.65))
+    stage_ax = fig.add_axes([0.173, 0.24, 0.449, 0.51])
+    turn_ax = fig.add_axes([0.688, 0.24, 0.298, 0.51])
+    clean_axis(stage_ax, "x")
+    clean_axis(turn_ax)
+    stage_ax.spines["left"].set_visible(False)
+    stage_ax.tick_params(axis="y", length=0, pad=4)
+    methods = list(MAIN_METHODS.values())
+    stage_metrics = metrics["panel_a"]
+    queries = stage_metrics[methods[0]]["queries"]
+    stage_ax.set_title(f"(a) End-to-end stage breakdown\n({queries:,} queries)", loc="left", pad=8)
+    stage_ax.set_yticks(range(len(methods)), methods)
+    stage_ax.get_yticklabels()[-1].set_fontweight("bold")
+    stage_ax.set_ylim(len(methods) - 0.4, -0.6)
+    stage_ax.set_xlim(0, 17600)
+    stage_ax.set_xticks([0, 4000, 8000, 12000], ["0", "4k", "8k", "12k"])
+    stage_ax.set_xlabel("Total arm wall time (s)", labelpad=4)
+    for row, method in enumerate(methods):
+        values = stage_metrics[method]
+        left = 0
+        for key, _, color in stages:
+            width = values[key]
+            if width:
+                stage_ax.barh(row, width, left=left, height=0.56, color=color,
+                              edgecolor="white", linewidth=0.45)
+            left += width
+        color = {"FasterOmni-off": BLUE, "FasterOmni-full": TEAL_TEXT}.get(method, INK)
+        label = stage_ax.annotate(
+            f'{values["wall_s"]:,.0f} s ({values["speedup"]:.2f}×)',
+            (left, row), xytext=(3, 0), textcoords="offset points",
+            ha="left", va="center", fontsize=7.5, color=color,
+            fontweight="bold" if method.startswith("FasterOmni") else "normal",
+        )
+        label.set_gid("key-value")
+
+    paired = f'{metrics["paired_videos"]:,} videos, {metrics["paired_queries"]:,} queries'
+    turn_ax.set_title(f"(b) Paired 2-turn latency\n({paired})", loc="left", pad=8)
+    turn_ax.set_ylabel("Latency (s)", labelpad=3)
+    turn_ax.set_ylim(0, 6.5)
+    turn_ax.set_yticks([0, 2, 4, 6])
+    turn_ax.set_xlim(-0.86, 4.86)
+    paired_methods = ("Qwen baseline", "FasterOmni-off", "FasterOmni-full")
+    method_labels = ("Qwen\nbaseline", "FasterOmni-\noff", "FasterOmni-\nfull")
+    positions = []
+    for center, method, method_label in zip((0, 2, 4), paired_methods, method_labels):
+        for offset, turn in zip((-0.44, 0.44), ("turn_1", "turn_2")):
+            position = center + offset
+            positions.append(position)
+            values = metrics["panel_b"][method][turn]
+            gpu = values["gpu_generate_s"]
+            total = values["request_s"]
+            turn_ax.bar(position, gpu, width=0.63, color=BLUE, edgecolor="white", linewidth=0.45)
+            turn_ax.bar(position, values["host_processor_s"], bottom=gpu, width=0.63,
+                        color=stages[2][2], edgecolor="white", linewidth=0.45)
+            label = turn_ax.annotate(
+                f"{total:.2f}", (position, total), xytext=(0, 3), textcoords="offset points",
+                ha="center", va="bottom", fontsize=7.5, color=TEAL_TEXT if center == 4 else INK,
+                fontweight="bold" if center == 4 else "normal",
+            )
+            label.set_gid("key-value")
+        turn_ax.text(center, -0.23, method_label, transform=turn_ax.get_xaxis_transform(),
+                     ha="center", va="top", fontsize=7.5)
+    turn_ax.set_xticks(positions, ["T1", "T2"] * len(paired_methods))
+    turn_ax.tick_params(axis="x", length=0, pad=2, labelsize=7.5)
+    full = metrics["panel_b"]["FasterOmni-full"]
+    label = turn_ax.text(
+        4.77, 4.45,
+        f'T2: {metrics["turn2_speedup"]:.2f}×\n'
+        f'GPU: {full["turn_1"]["gpu_generate_s"]:.2f}→{full["turn_2"]["gpu_generate_s"]:.2f} s\n'
+        f'(−{metrics["full_gpu_turn2_reduction_pct"]:.1f}%)',
+        ha="right", va="bottom", fontsize=7.5, color=TEAL_TEXT, fontweight="medium",
+    )
+    label.set_gid("comparison-label")
+    fig.legend([Patch(facecolor=color) for _, _, color in stages], [label for _, label, _ in stages],
+               loc="upper center", bbox_to_anchor=(0.5, 0.99), ncol=len(stages), frameon=False,
+               fontsize=7.5, handlelength=1.3, handletextpad=0.45, columnspacing=1.0)
+    return fig
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--results-dir", type=Path, default=RESULTS)
     parser.add_argument("--qwen-results-dir", type=Path)
     parser.add_argument("--output-dir", "--pdf-dir", dest="output_dir", type=Path, default=PAPER_FIGURES)
-    parser.add_argument("--figure6-only", action="store_true", help="Render only Figure 6")
+    figure_only = parser.add_mutually_exclusive_group()
+    figure_only.add_argument("--figure5-only", action="store_true", help="Render only Figure 5")
+    figure_only.add_argument("--figure6-only", action="store_true", help="Render only Figure 6")
     parser.add_argument("--paper-results-only", action="store_true",
                         help="Render the six results PDFs without replacing the hand-drawn Figure 2")
     args = parser.parse_args()
@@ -440,7 +532,7 @@ def main():
     warnings.filterwarnings("error", message=r"Glyph .* missing from font")
     qwen_results = args.qwen_results_dir or args.results_dir / "reference"
     figures = []
-    if not args.figure6_only:
+    if not (args.figure5_only or args.figure6_only):
         supply = load_iframe_supply(args.results_dir)
         metrics = load_main_metrics(args.results_dir)
         figures.extend((
@@ -448,14 +540,16 @@ def main():
             ("baseline_comparison", plot_baseline_comparison(metrics)),
             ("gating_effect_accuracy", plot_gating_effect("accuracy")),
             ("gating_effect_frames", plot_gating_effect("frames")),
-            ("component_contribution", plot_component_contribution()),
         ))
         if not args.paper_results_only:
             figures.append(("two_stage_compression", plot_two_stage_compression(args.results_dir, qwen_results)))
-    overall = load_overall_tradeoff(args.results_dir)
-    baselines, sweep = load_sweep_metrics(args.results_dir)
-    p_value = load_overall_mcnemar(args.results_dir, qwen_results, overall)
-    figures.append(("pareto_videomme", plot_videomme_sweep(overall, baselines, sweep, p_value)))
+    if not args.figure6_only:
+        overall = load_overall_tradeoff(args.results_dir)
+        baselines, sweep = load_sweep_metrics(args.results_dir)
+        p_value = load_overall_mcnemar(args.results_dir, qwen_results, overall)
+        figures.append(("pareto_videomme", plot_videomme_sweep(overall, baselines, sweep, p_value)))
+    if not args.figure5_only:
+        figures.append(("component_contribution", plot_component_contribution(args.results_dir)))
     for name, fig in figures:
         validate_layout(fig)
         validate_bar_labels(fig)

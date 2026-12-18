@@ -48,7 +48,10 @@ def main():
     if set(arm_names) - all_arms.keys():
         parser.error("Unknown arms: " + ", ".join(sorted(set(arm_names) - all_arms.keys())))
     if "focus32" in arm_names and args.focus_config is None:
-        parser.error("--focus-config is required for the FOCUS arm")
+        if args.arms is not None:
+            parser.error("--focus-config is required for the FOCUS arm")
+        arm_names.remove("focus32")
+        print("Skipping focus32 because --focus-config was not provided")
 
     def resolve_media(row):
         row = dict(row)
