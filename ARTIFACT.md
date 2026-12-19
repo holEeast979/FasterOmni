@@ -7,7 +7,7 @@ This guide covers CPU-only artifact verification and figure reproduction, plus G
 ## 1. Hardware & Software Environment
 
 - **Reference GPU Host**: Single NVIDIA RTX 5090 (32 GB VRAM), Linux x86_64, CUDA 12.x, Python 3.10+.
-- **Target Hardware** — Single-GPU workstations and local edge servers with 24–32 GB of VRAM and `bfloat16` support. On the 32 GB reference GPU, FasterOmni-full peaks at 19.71 GiB allocated and 24.58 GiB reserved for Qwen.
+- **Target Hardware** — Single-GPU workstations and local edge servers with 24–32 GB of VRAM and `bfloat16` support. On the 32 GB reference GPU, FasterOmni-Full peaks at 19.71 GiB allocated and 24.58 GiB reserved for Qwen.
 - **Core Python Dependencies**: Pinned in [`requirements.txt`](requirements.txt) (`torch==2.10.0`, `transformers==5.3.0`, `av==16.1.0`, `qwen-omni-utils==0.0.9`, `librosa==0.11.0`, `numpy==2.2.6`, `PyYAML`, `matplotlib`, `pytest>=8`).
 - **Base Model**: [`Qwen/Qwen2.5-Omni-7B`](https://huggingface.co/Qwen/Qwen2.5-Omni-7B) (loaded in `bf16`, deterministic greedy decoding, `seed=42`).
 
@@ -95,5 +95,5 @@ Because the FOCUS scorer relies on a separate BLIP-ITM runtime (pinned SeViLA co
 ## 5. Expected Outputs & Tolerances
 
 - **Accuracy**: Deterministic greedy decoding (`seed=42`) yields exact agreement with [`results/MAIN_TABLE_1322.json`](results/MAIN_TABLE_1322.json) on the same PyTorch/CUDA/Transformers versions (up to ±0.15% across different GPU architectures due to `bf16` kernel reduction order).
-- **Wall-Clock Speedup**: Reference RTX 5090 32 GB achieves **3.32×** overall (`2,108.4 s` vs. `6,990.3 s` for `Qwen2.5-Omni-7B`) and **4.04×** on Video-MME (`944.4 s` vs. `3,811.1 s`). Relative speedups may vary slightly with CPU core count, NVMe I/O bandwidth, and GPU generation while preserving the same qualitative ranking (`FasterOmni-full > FasterOmni-off > OmniZip ≈ FastV ≈ Qwen > FOCUS`).
-- **Peak GPU Memory** — On the RTX 5090 (32 GB), `FasterOmni-full` ($N_{\text{floor}}=24$) reduces Qwen's peak reserved VRAM from `30.05 GiB` to `24.58 GiB`, with `19.71 GiB` peak allocated.
+- **Wall-Clock Speedup**: Reference RTX 5090 32 GB achieves **3.32×** overall (`2,108.4 s` vs. `6,990.3 s` for `Qwen2.5-Omni-7B`) and **4.04×** on Video-MME (`944.4 s` vs. `3,811.1 s`). Relative speedups may vary slightly with CPU core count, NVMe I/O bandwidth, and GPU generation while preserving the same qualitative ranking (`FasterOmni-Full > FasterOmni-Core > OmniZip ≈ FastV ≈ Qwen > FOCUS`).
+- **Peak GPU Memory** — On the RTX 5090 (32 GB), `FasterOmni-Full` ($N_{\text{floor}}=24$) reduces Qwen's peak reserved VRAM from `30.05 GiB` to `24.58 GiB`, with `19.71 GiB` peak allocated.

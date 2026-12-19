@@ -26,6 +26,8 @@ PAPERS = Path(__file__).resolve().parent
 RESULTS = PAPERS.parent / "results"
 PAPER_FIGURES = PAPERS.parent / "outputs/figures"
 TEAL_TEXT = "#00775A"
+CORE_LABEL = "FasterOmni-Core"
+FULL_LABEL = "FasterOmni-Full"
 DATASETS = {"Video-MME": (518, 259), "NExT-QA": (566, 283), "MVBench": (238, 224)}
 BINS = ("0–2", "3–10", "11–24", "25–40", "41+")
 SPEEDUP = "speedup_vs_qwen_1112"
@@ -39,8 +41,8 @@ BASELINES = {
 }
 MAIN_METHODS = {
     **BASELINES,
-    OFF_ARM: "FasterOmni-off",
-    "fasteromni_full_nf24": "FasterOmni-full",
+    OFF_ARM: CORE_LABEL,
+    "fasteromni_full_nf24": FULL_LABEL,
 }
 
 
@@ -318,10 +320,10 @@ def plot_videomme_sweep(overall, baselines, sweep, p_value, *, chinese_font=None
     default_label = f"${floor_label}={DEFAULT_FLOOR}$"
     handles = [
         *baseline_handles.values(),
-        Line2D([], [], label="FasterOmni-off（无缓存）" if chinese else f"FasterOmni-off ({default_label})",
+        Line2D([], [], label=f"{CORE_LABEL}（无缓存）" if chinese else f"{CORE_LABEL} ({default_label})",
                **off_style),
         Line2D([], [],
-               label=f"FasterOmni-full（${floor_label}$）" if chinese else f"FasterOmni-full (${floor_label}$)",
+               label=f"{FULL_LABEL}（${floor_label}$）" if chinese else f"{FULL_LABEL} (${floor_label}$)",
                **sweep_style),
         Line2D([], [], label=f"默认档（{default_label}）" if chinese else f"Default ({default_label})",
                **default_style),
@@ -432,88 +434,102 @@ def plot_component_contribution(results_dir):
     if not metrics_path.is_file():
         metrics_path = RESULTS / metrics_path.name
     metrics = json.loads(metrics_path.read_text())
+    return plot_component_metrics(metrics)
+
+
+def plot_component_metrics(metrics):
+    # The saved metrics use the historical method names as keys.
+    methods = (
+        ("Qwen baseline", "Qwen baseline", INK),
+        ("FastV", "FastV", INK),
+        ("FOCUS", "FOCUS", INK),
+        ("FasterOmni-off", CORE_LABEL, BLUE),
+        ("FasterOmni-full", FULL_LABEL, TEAL_TEXT),
+    )
+    host_color = "#9AA5B1"
     stages = (
         ("gpu_generate_s", "GPU model.generate", BLUE),
         ("processor_prompt_s", "Processor & prompt", "#7FB3D5"),
-        ("host_decode_wait_s", "Host decode & wait", "#9AA5B1"),
+        ("host_decode_wait_s", "(a) Host decode & wait", host_color),
         ("aux_blip_s", "Aux. FOCUS selection", "#D95F02"),
     )
-    fig = plt.figure(figsize=(PAPER_WIDTH, 2.65))
-    stage_ax = fig.add_axes([0.173, 0.24, 0.449, 0.51])
-    turn_ax = fig.add_axes([0.688, 0.24, 0.298, 0.51])
-    clean_axis(stage_ax, "x")
-    clean_axis(turn_ax)
+    fig = plt.figure(figsize=(6.875, 2.65))
+    stage_ax = fig.add_axes([0.178, 0.22, 0.432, 0.49])
+    turn_ax = fig.add_axes([0.682, 0.22, 0.304, 0.49])
+    for axis, direction in ((stage_ax, "x"), (turn_ax, "y")):
+        axis.spines[["top", "right"]].set_visible(False)
+        axis.set_axisbelow(True)
+        axis.grid(axis=direction, color=GRID, linewidth=0.55)
+        axis.tick_params(axis="y", labelsize=8)
+
     stage_ax.spines["left"].set_visible(False)
     stage_ax.tick_params(axis="y", length=0, pad=4)
-    methods = list(MAIN_METHODS.values())
     stage_metrics = metrics["panel_a"]
-    queries = stage_metrics[methods[0]]["queries"]
+    queries = stage_metrics["Qwen baseline"]["queries"]
     stage_ax.set_title(f"(a) End-to-end stage breakdown\n({queries:,} queries)", loc="left", pad=8)
-    stage_ax.set_yticks(range(len(methods)), methods)
+    stage_ax.set_yticks(range(len(methods)), [label for _, label, _ in methods])
     stage_ax.get_yticklabels()[-1].set_fontweight("bold")
     stage_ax.set_ylim(len(methods) - 0.4, -0.6)
     stage_ax.set_xlim(0, 17600)
     stage_ax.set_xticks([0, 4000, 8000, 12000], ["0", "4k", "8k", "12k"])
-    stage_ax.set_xlabel("Total arm wall time (s)", labelpad=4)
-    for row, method in enumerate(methods):
+    stage_ax.set_xlabel("Total wall time (s)", labelpad=4)
+    for row, (method, name, color) in enumerate(methods):
         values = stage_metrics[method]
         left = 0
-        for key, _, color in stages:
+        for key, _, stage_color in stages:
             width = values[key]
             if width:
-                stage_ax.barh(row, width, left=left, height=0.56, color=color,
+                stage_ax.barh(row, width, left=left, height=0.56, color=stage_color,
                               edgecolor="white", linewidth=0.45)
             left += width
-        color = {"FasterOmni-off": BLUE, "FasterOmni-full": TEAL_TEXT}.get(method, INK)
         label = stage_ax.annotate(
             f'{values["wall_s"]:,.0f} s ({values["speedup"]:.2f}×)',
             (left, row), xytext=(3, 0), textcoords="offset points",
             ha="left", va="center", fontsize=7.5, color=color,
-            fontweight="bold" if method.startswith("FasterOmni") else "normal",
+            fontweight="bold" if name in (CORE_LABEL, FULL_LABEL) else "normal",
         )
         label.set_gid("key-value")
 
     paired = f'{metrics["paired_videos"]:,} videos, {metrics["paired_queries"]:,} queries'
-    turn_ax.set_title(f"(b) Paired 2-turn latency\n({paired})", loc="left", pad=8)
-    turn_ax.set_ylabel("Latency (s)", labelpad=3)
+    turn_ax.set_title(f"(b) Latency by query turn\n({paired})", loc="left", pad=8)
+    turn_ax.set_ylabel("Mean latency (s)", labelpad=3)
     turn_ax.set_ylim(0, 6.5)
     turn_ax.set_yticks([0, 2, 4, 6])
-    turn_ax.set_xlim(-0.86, 4.86)
+    turn_ax.set_xlim(-0.54, 6.14)
     paired_methods = ("Qwen baseline", "FasterOmni-off", "FasterOmni-full")
-    method_labels = ("Qwen\nbaseline", "FasterOmni-\noff", "FasterOmni-\nfull")
+    turn_groups = (("turn_1", "First query", 1), ("turn_2", "Follow-up query", 4.6))
     positions = []
-    for center, method, method_label in zip((0, 2, 4), paired_methods, method_labels):
-        for offset, turn in zip((-0.44, 0.44), ("turn_1", "turn_2")):
+    for turn, group_label, center in turn_groups:
+        for offset, method in zip((-1, 0, 1), paired_methods):
             position = center + offset
             positions.append(position)
             values = metrics["panel_b"][method][turn]
             gpu = values["gpu_generate_s"]
             total = values["request_s"]
-            turn_ax.bar(position, gpu, width=0.63, color=BLUE, edgecolor="white", linewidth=0.45)
-            turn_ax.bar(position, values["host_processor_s"], bottom=gpu, width=0.63,
-                        color=stages[2][2], edgecolor="white", linewidth=0.45)
+            turn_ax.bar(position, gpu, width=0.68, color=BLUE,
+                        edgecolor="white", linewidth=0.45)
+            turn_ax.bar(position, values["host_processor_s"], bottom=gpu, width=0.68,
+                        color=host_color, edgecolor="white", linewidth=0.45)
+            full = method == "FasterOmni-full"
             label = turn_ax.annotate(
                 f"{total:.2f}", (position, total), xytext=(0, 3), textcoords="offset points",
-                ha="center", va="bottom", fontsize=7.5, color=TEAL_TEXT if center == 4 else INK,
-                fontweight="bold" if center == 4 else "normal",
+                ha="center", va="bottom", fontsize=7.5, color=TEAL_TEXT if full else INK,
+                fontweight="bold" if full else "normal",
             )
             label.set_gid("key-value")
-        turn_ax.text(center, -0.23, method_label, transform=turn_ax.get_xaxis_transform(),
-                     ha="center", va="top", fontsize=7.5)
-    turn_ax.set_xticks(positions, ["T1", "T2"] * len(paired_methods))
-    turn_ax.tick_params(axis="x", length=0, pad=2, labelsize=7.5)
-    full = metrics["panel_b"]["FasterOmni-full"]
-    label = turn_ax.text(
-        4.77, 4.45,
-        f'T2: {metrics["turn2_speedup"]:.2f}×\n'
-        f'GPU: {full["turn_1"]["gpu_generate_s"]:.2f}→{full["turn_2"]["gpu_generate_s"]:.2f} s\n'
-        f'(−{metrics["full_gpu_turn2_reduction_pct"]:.1f}%)',
-        ha="right", va="bottom", fontsize=7.5, color=TEAL_TEXT, fontweight="medium",
-    )
-    label.set_gid("comparison-label")
-    fig.legend([Patch(facecolor=color) for _, _, color in stages], [label for _, label, _ in stages],
-               loc="upper center", bbox_to_anchor=(0.5, 0.99), ncol=len(stages), frameon=False,
-               fontsize=7.5, handlelength=1.3, handletextpad=0.45, columnspacing=1.0)
+        turn_ax.text(center, -0.24, group_label, transform=turn_ax.get_xaxis_transform(),
+                     ha="center", va="top", fontsize=8, fontweight="medium")
+    turn_ax.set_xticks(positions, ["Qwen", "Core", "Full"] * len(turn_groups))
+    turn_ax.tick_params(axis="x", length=0, pad=3, labelsize=8)
+
+    legend = [(label, color) for _, label, color in stages]
+    legend.append(("(b) Host + processor", host_color))
+    fig.legend([Patch(facecolor=color) for _, color in legend], [label for label, _ in legend],
+               loc="upper center", bbox_to_anchor=(0.5, 0.995), ncol=len(legend), frameon=False,
+               fontsize=7.5, handlelength=1.05, handletextpad=0.4, columnspacing=0.85)
+    fig.text(0.5, 0.884,
+             f"{FULL_LABEL} adds input reuse, prefetch to cut waits, and EncoderCache to skip re-encoding.",
+             ha="center", va="center", fontsize=7.5)
     return fig
 
 

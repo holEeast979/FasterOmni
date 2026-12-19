@@ -66,17 +66,19 @@
 
 We evaluated `Qwen2.5-Omni-7B` (`bf16`, deterministic greedy decoding) on a single **NVIDIA RTX 5090 (32 GB)** using the frozen cohort of **1,322 questions across 766 videos**. The 30–180 s filter applies to Video-MME (518 questions / 259 videos) and NExT-QA (566 questions / 283 videos). The full frozen MVBench cohort (238 questions / 224 videos) preserves short clips for evaluating keyframe scarcity and fallback behavior. The cohort includes 1,190 audio-bearing questions and uses `seed=20261111` with up to two questions per video. See [`results/MAIN_TABLE_1322.json`](results/MAIN_TABLE_1322.json) and [`results/PARETO_VIDEOMME.json`](results/PARETO_VIDEOMME.json).
 
+**FasterOmni-Core** applies dual-threshold gating, seek-first I-frame decoding when applicable, and VTW19 independently for each query. **FasterOmni-Full** adds prepared-input reuse, asynchronous prefetch of the next video, and `EncoderCache` for follow-up queries. At the default floor, the result files identify these configurations as `fasteromni_off_nf24` and `fasteromni_full_nf24`, respectively.
+
 | Method | Cohort | Accuracy | Wall Time | End-to-End Speedup | Peak VRAM (Alloc / Resv) |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | `Qwen2.5-Omni-7B` (32 frames) | 1,322 | 78.21% | 6,990.3 s | 1.00× | 22.18 / 30.05 GiB |
 | `FastV` ($K=2, R=50\%$) | 1,322 | 78.21% | 6,651.3 s | 1.05× | 20.21 / 30.68 GiB |
 | `FOCUS` (BLIP-ITM, 32-frame cap) | 1,322 | 77.38% | 11,273.8 s | 0.62× | 22.18 / 25.76 GiB |
 | `OmniZip` (audio-bearing subset) | 1,190 | 78.49% | 6,309.7 s | 1.08×\* | 19.53 / 29.85 GiB |
-| `FasterOmni-off` ($N_{\text{floor}}=24$, no cache/prefetch) | 1,322 | 76.85% | 4,596.8 s | 1.52× | 19.51 / 27.29 GiB |
-| **`FasterOmni-full` (Default, $N_{\min}=4, N_{\text{floor}}=24$)** | **1,322** | **76.85%** | **2,108.4 s** | **3.32×** | **19.71 / 24.58 GiB** |
-| `FasterOmni-full` (High-speed, $N_{\text{floor}}=0$) | 1,322 | 76.10% | 1,864.5 s | 3.75× | 19.71 / 24.58 GiB |
+| `FasterOmni-Core` ($N_{\text{floor}}=24$) | 1,322 | 76.85% | 4,596.8 s | 1.52× | 19.51 / 27.29 GiB |
+| **`FasterOmni-Full` (Default, $N_{\min}=4, N_{\text{floor}}=24$)** | **1,322** | **76.85%** | **2,108.4 s** | **3.32×** | **19.71 / 24.58 GiB** |
+| `FasterOmni-Full` (High-speed, $N_{\text{floor}}=0$) | 1,322 | 76.10% | 1,864.5 s | 3.75× | 19.71 / 24.58 GiB |
 
-> \* On the 1,190-question paired audio-bearing subset, `FasterOmni-full` ($N_{\text{floor}}=24$) reaches **77.73%** (`925/1,190`) at **3.61×** speedup vs. `OmniZip` **78.49%** (`934/1,190`) at **1.08×** (exact two-sided McNemar $p=0.380$). Across datasets, `FasterOmni-full` ($N_{\text{floor}}=24$) achieves **4.04×** on Video-MME (`75.68%`), **3.26×** on NExT-QA (`82.16%`), and **1.95×** on MVBench (`66.81%`).
+> \* On the 1,190-question paired audio-bearing subset, `FasterOmni-Full` ($N_{\text{floor}}=24$) reaches **77.73%** (`925/1,190`) at **3.61×** speedup vs. `OmniZip` **78.49%** (`934/1,190`) at **1.08×** (exact two-sided McNemar $p=0.380$). Across datasets, `FasterOmni-Full` ($N_{\text{floor}}=24$) achieves **4.04×** on Video-MME (`75.68%`), **3.26×** on NExT-QA (`82.16%`), and **1.95×** on MVBench (`66.81%`).
 
 <table>
   <tr>
