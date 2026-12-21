@@ -9,7 +9,7 @@ This guide covers CPU-only artifact verification and figure reproduction, plus G
 - **Reference GPU Host**: Single NVIDIA RTX 5090 (32 GB VRAM), Linux x86_64, CUDA 12.x, Python 3.10+.
 - **Target Hardware** — Single-GPU workstations and local edge servers with 24–32 GB of VRAM and `bfloat16` support. On the 32 GB reference GPU, FasterOmni-Full peaks at 19.71 GiB allocated and 24.58 GiB reserved for Qwen.
 - **Core Python Dependencies**: Pinned in [`requirements.txt`](requirements.txt) (`torch==2.10.0`, `transformers==5.3.0`, `av==16.1.0`, `qwen-omni-utils==0.0.9`, `librosa==0.11.0`, `numpy==2.2.6`, `PyYAML`, `matplotlib`, `pytest>=8`).
-- **Base Model**: [`Qwen/Qwen2.5-Omni-7B`](https://huggingface.co/Qwen/Qwen2.5-Omni-7B) (loaded in `bf16`, deterministic greedy decoding, `seed=42`).
+- **Base Models**. [`Qwen/Qwen2.5-Omni-7B`](https://huggingface.co/Qwen/Qwen2.5-Omni-7B) uses VTW19 and [`openbmb/MiniCPM-o-4_5`](https://huggingface.co/openbmb/MiniCPM-o-4_5) uses VTW22. Both use `bf16` and deterministic greedy decoding with `seed=42`.
 
 ---
 
@@ -35,6 +35,7 @@ What this script checks:
 | :--- | :--- | :--- |
 | **Table 1** (MVBench 500 motion-vector availability) | `analysis/codecsight_mv_audit/audit_motion_vectors.py` | `python3 analysis/codecsight_mv_audit/audit_motion_vectors.py --help` |
 | **Table 2** (1,322-question main comparison) | `eval/runner.py` (`--suite main`), `results/MAIN_TABLE_1322.json` | `./scripts/eval_main_table.sh --data-root <DATA_ROOT>` |
+| **Table 3** (MiniCPM-o 4.5 cross-architecture generalization, 1,322 questions) | `scripts/calibrate_vtw.py`, `eval/runner.py`, [verified results](results/MINICPMO45_GENERALIZATION_1322.json) | [MiniCPM-o 4.5 reproduction commands](README.md#minicpm-o-45-generalization) |
 | **Fig. 1** (I-frame supply distribution across 766 videos) | `scripts/generate_verified_figures.py` | `./scripts/reproduce_figures.sh --output-dir outputs/figures` |
 | **Fig. 3** (Baseline accuracy vs. speedup comparison) | `scripts/generate_verified_figures.py` | `./scripts/reproduce_figures.sh --output-dir outputs/figures` |
 | **Fig. 4a / 4b** (MVBench gating fallback accuracy & frames) | `scripts/generate_verified_figures.py` | `./scripts/reproduce_figures.sh --output-dir outputs/figures` |
@@ -58,7 +59,7 @@ Due to dataset licensing, video files are not redistributed in this repository. 
 
 - **Video-MME** (518 questions / 259 videos, filtered to 30–180 s)
 - **NExT-QA** (566 questions / 283 videos, filtered to 30–180 s)
-- **MVBench** (238 questions / 224 videos, entire frozen cohort retained to evaluate keyframe scarcity and fallback on short clips)
+- **MVBench** (238 questions / 224 videos, entire frozen cohort retained, including clips under 30 s, to evaluate keyframe scarcity and fallback)
 
 You can validate media presence and offline GOP statistics against your local `<DATA_ROOT>` before launching GPU runs:
 
@@ -94,6 +95,7 @@ Because the FOCUS scorer relies on a separate BLIP-ITM runtime (pinned SeViLA co
 
 ## 5. Expected Outputs & Tolerances
 
+- **MiniCPM-o 4.5**. With `openbmb/MiniCPM-o-4_5` and VTW22, FasterOmni-Full achieves **2.16×** overall and **2.70×** on Video-MME, with **77.00%** overall accuracy versus **77.76%** for Uniform-32. [Verified results](results/MINICPMO45_GENERALIZATION_1322.json)
 - **Accuracy**: Deterministic greedy decoding (`seed=42`) yields exact agreement with [`results/MAIN_TABLE_1322.json`](results/MAIN_TABLE_1322.json) on the same PyTorch/CUDA/Transformers versions (up to ±0.15% across different GPU architectures due to `bf16` kernel reduction order).
 - **Wall-Clock Speedup**: Reference RTX 5090 32 GB achieves **3.32×** overall (`2,108.4 s` vs. `6,990.3 s` for `Qwen2.5-Omni-7B`) and **4.04×** on Video-MME (`944.4 s` vs. `3,811.1 s`). Relative speedups may vary slightly with CPU core count, NVMe I/O bandwidth, and GPU generation while preserving the same qualitative ranking (`FasterOmni-Full > FasterOmni-Core > OmniZip ≈ FastV ≈ Qwen > FOCUS`).
 - **Peak GPU Memory** — On the RTX 5090 (32 GB), `FasterOmni-Full` ($N_{\text{floor}}=24$) reduces Qwen's peak reserved VRAM from `30.05 GiB` to `24.58 GiB`, with `19.71 GiB` peak allocated.

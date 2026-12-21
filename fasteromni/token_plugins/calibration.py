@@ -53,8 +53,10 @@ def capture_first_next_token_logits(model):
     A max_new_tokens=1 generation suffices; this hook adds no second tokenizer or
     model pass. Run each reference/trial in a fresh model request and KV cache.
     """
-    owner = getattr(model, "thinker", model)
-    head = getattr(owner, "lm_head", None)
+    owners = (getattr(model, "thinker", None), getattr(model, "llm", None), model)
+    head = next((owner.lm_head for owner in owners if getattr(owner, "lm_head", None) is not None), None)
+    if head is None and hasattr(model, "get_output_embeddings"):
+        head = model.get_output_embeddings()
     if head is None:
         raise ValueError("The model has no accessible causal LM head")
     captured = {}

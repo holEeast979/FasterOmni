@@ -10,7 +10,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-111111?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3F3F46?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/PyTorch-2.10-F0441A?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch 2.10">
-  <img src="https://img.shields.io/badge/Backbone-Qwen2.5--Omni--7B-111111?style=flat-square" alt="Qwen2.5-Omni-7B">
+  <img src="https://img.shields.io/badge/Backbones-Qwen2.5--Omni--7B%20%7C%20MiniCPM--o%204.5-111111?style=flat-square" alt="Qwen2.5-Omni-7B and MiniCPM-o 4.5">
   <img src="https://img.shields.io/badge/Speedup-3.32%C3%97%20End--to--End-F0441A?style=flat-square" alt="3.32x Speedup">
   <img src="https://img.shields.io/badge/Peak%20VRAM-24.58%20GiB-3F3F46?style=flat-square" alt="24.58 GiB Peak VRAM">
 </p>
@@ -29,7 +29,7 @@
 </div>
 
 <p align="center">
-  <strong>FasterOmni</strong> is a training-free, end-to-end inference acceleration system for omnimodal video-audio LLMs (<code>Qwen2.5-Omni-7B</code>) on <strong>resource-constrained single-GPU workstations and local edge servers (24–32 GB VRAM)</strong>. By co-designing zero-decode codec gating, late-layer visual token withdrawal, cross-question encoding reuse, and process-isolated asynchronous prefetching, FasterOmni cuts end-to-end wall time by <strong>3.32×</strong> and peak reserved VRAM by <strong>5.47 GiB</strong> without statistically significant accuracy loss.
+  <strong>FasterOmni</strong> is a training-free, end-to-end inference acceleration system for omnimodal video-audio LLMs (<code>Qwen2.5-Omni-7B</code>, <code>MiniCPM-o 4.5</code>) on <strong>resource-constrained single-GPU workstations and local edge servers (24–32 GB VRAM)</strong>. By co-designing zero-decode codec gating, late-layer visual token withdrawal, cross-question encoding reuse, and process-isolated asynchronous prefetching, FasterOmni speeds up end-to-end inference by <strong>3.32×</strong> on Qwen and <strong>2.16×</strong> on MiniCPM-o. Peak reserved VRAM drops by <strong>5.47 GiB</strong> on Qwen.
 </p>
 
 ---
@@ -108,6 +108,20 @@ We evaluated `Qwen2.5-Omni-7B` (`bf16`, deterministic greedy decoding) on a sing
 
 </details>
 
+### Cross-Architecture Generalization (MiniCPM-o 4.5, 9B)
+
+On the same 1,322 questions and RTX 5090, FasterOmni transfers the gate thresholds unchanged. The disjoint 25-question calibration cohort selects VTW after 22 of 36 decoder layers.
+
+| Method | Video-MME | NExT-QA | MVBench | Overall | Wall Time | Speedup | Peak VRAM (Alloc / Resv) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Uniform-32 | 81.66% | 81.98% | 59.24% | 77.76% | 7,631.95 s | 1.00× | 19.84 / 24.39 GiB |
+| Uniform Matched-K | 81.85% | 82.51% | 59.66% | 78.14% | 6,093.67 s | 1.25× | 19.84 / 26.08 GiB |
+| Gate + Seek-first | 80.31% | 80.92% | 59.24% | 76.78% | 5,726.57 s | 1.33× | 19.84 / 26.08 GiB |
+| FasterOmni-Core (VTW22) | 80.69% | 80.92% | 59.66% | 77.00% | 5,755.01 s | 1.33× | 19.84 / 26.09 GiB |
+| **FasterOmni-Full (VTW22)** | **80.69%** | **80.92%** | **59.66%** | **77.00%** | **3,540.34 s** | **2.16×** | **19.84 / 20.48 GiB** |
+
+Full is **2.70×** faster on Video-MME and **2.95×** faster on the second query across 556 paired videos relative to Uniform-32. Peak allocated VRAM is about 19.84 GiB across arms. Against Uniform-32, Full has exact two-sided McNemar $p=0.295$ and exact video-cluster sign-flip $p=0.296$. Core and Full produce identical token IDs for all 1,322 questions. [Verified results and audio-subset metrics](results/MINICPMO45_GENERALIZATION_1322.json)
+
 ---
 
 ## 🚀 Quick Start
@@ -167,6 +181,58 @@ Both benchmark commands run the external FOCUS baseline when you provide the opt
 
 ---
 
+### MiniCPM-o 4.5 generalization
+
+Use the local `openbmb/MiniCPM-o-4_5` snapshot, including its custom Python
+modules and processor files. Use a separate environment for this checkpoint
+with the upstream Transformers 4.51.0 setup. Install the project's media
+dependencies there as well.
+
+```bash
+python scripts/calibrate_vtw.py --model /path/to/MiniCPM-o-4_5 \
+  --data-root /path/to/media --output-dir /path/to/calibration
+python -m eval.runner --model /path/to/MiniCPM-o-4_5 \
+  --data-root /path/to/media --output-dir /path/to/results \
+  --arms qwen_uniform32 uniform_matched_k_nf24 fasteromni_gate_seek_nf24 \
+         fasteromni_off_nf24 fasteromni_full_nf24 --vtw-layers SELECTED_LAYER
+```
+
+Replace `SELECTED_LAYER` with the selected count from
+`calibration_summary.json`. Calibration defaults to the frozen 25 questions
+in `data/calib_25.jsonl` and checks video disjointness against
+`data/expanded_holdout.jsonl`. The script selects the earliest tested layer
+whose equally weighted dataset KL mean is at most 0.003. The
+`qwen_uniform32` arm ID uses the supplied model with uniform 32-frame-cap
+sampling. When both NF24 reuse arms are selected, the runner writes
+`identity_pairs.json` with their input and generated-token parity checks.
+
+### Extending to Custom Backbones (`register_backend`)
+
+Implement your model-specific helpers and run calibration in the same Python process as registration. The backend matches both the checkpoint identifier and the loaded model. VTW requires a supported decoder layout and the backend's visual token mask.
+
+```python
+from fasteromni import ModelBackend, register_backend
+from my_model import CustomModel, generate_answer, load_checkpoint, prepare_request
+from scripts.calibrate_vtw import main
+
+class CustomBackend(ModelBackend):
+    name = "custom"
+    def matches(self, model):
+        return isinstance(model, CustomModel) or str(model) == "/models/custom"
+    def load_model(self, model_dir, dtype):
+        return load_checkpoint(model_dir, dtype)
+    def prepare_inputs(self, model, processor, selected, question):
+        return prepare_request(model, processor, selected, question)
+    def generate(self, model, processor, inputs, *, max_new_tokens):
+        return generate_answer(model, processor, inputs, max_new_tokens=max_new_tokens)
+
+if __name__ == "__main__":
+    register_backend(CustomBackend())
+    main()
+```
+
+Return `(model, processor, audio_extractor)`, `PreparedModelInputs`, and `GenerationOutput` from the three implementation helpers. For encoder reuse, implement `encoder_cache_config` with encoder paths and a compatible cache signature mode. Run the wrapper with the same flags as `scripts/calibrate_vtw.py`, for example `python calibrate_custom.py --model /models/custom --data-root /path/to/media --output-dir outputs/custom_vtw`.
+
 ## 📂 Repository Structure
 
 <details open>
@@ -176,6 +242,8 @@ Both benchmark commands run the external FOCUS baseline when you provide the opt
 FasterOmni/
 ├── fasteromni/                  # Core inference engine (§4.1–§4.4)
 │   ├── pipeline.py              # FasterOmniPipeline & dual-threshold GOP gating
+│   ├── backends.py              # Model backend registry and inference contracts
+│   ├── minicpm_backend.py        # MiniCPM-o interleaved media input and generation
 │   ├── encoder_cache.py         # Cross-question EncoderCache
 │   ├── prefetch_buffer.py       # Process-isolated PrefetchRingBuffer
 │   ├── cpu_worker.py            # Spawn/Pipe CPU media worker
@@ -194,8 +262,12 @@ FasterOmni/
 ├── eval/                        # Unified GPU runner & 766-video offline verifier
 ├── configs/                     # Declarative YAML configs (default, no-floor, sweep)
 ├── data/                        # Frozen 1,322-question manifests & SHA256 provenance
+│   └── calib_25.jsonl            # Disjoint VTW calibration cohort
 ├── results/                     # Verified JSON/JSONL summaries (< 1.2 MB)
+│   └── MINICPMO45_GENERALIZATION_1322.json
 ├── scripts/                     # demo.py, kick_the_tires.sh, eval & figure scripts
+│   ├── calibrate_vtw.py          # Select a withdrawal layer by next-token KL
+│   └── run_minicpm_generalization.py  # Staged five-arm GPU experiment
 ├── assets/                      # Light/dark SVG banners & result figures
 └── tests/                       # Unit, gating-regression & packaging smoke tests
 ```
@@ -210,8 +282,8 @@ If you find **FasterOmni** useful in your research or deployment, please conside
 
 ```bibtex
 @inproceedings{fasteromni2027,
-  title     = {FasterOmni: Training-Free End-to-End Inference Acceleration for Omnimodal Video-Audio LLMs on Resource-Constrained GPUs},
-  author    = {FasterOmni Authors},
+  title     = {FasterOmni: Training-Free Codec-Aware and Pipeline-Accelerated Inference for Omnimodal Video Reasoning},
+  author    = {Zhang, Haodong and Xu, Rui},
   booktitle = {Under Review},
   year      = {2027}
 }
@@ -219,7 +291,7 @@ If you find **FasterOmni** useful in your research or deployment, please conside
 
 ## 🙏 Acknowledgements
 
-FasterOmni builds upon and compares against open-source work from [Qwen2.5-Omni](https://huggingface.co/Qwen/Qwen2.5-Omni-7B), **VTW** (AAAI 2025), [FastV](https://github.com/pkunlp-icler/FastV) (ECCV 2024), **FOCUS** (ICLR 2026), **OmniZip** (CVPR 2026), **DivPrune**, **CodecSight** (`arXiv:2604.06036`), and [PyAV](https://github.com/PyAV-Org/PyAV).
+FasterOmni builds upon and compares against open-source work from [Qwen2.5-Omni](https://huggingface.co/Qwen/Qwen2.5-Omni-7B), [MiniCPM-o 4.5](https://huggingface.co/openbmb/MiniCPM-o-4_5), **VTW** (AAAI 2025), [FastV](https://github.com/pkunlp-icler/FastV) (ECCV 2024), **FOCUS** (ICLR 2026), **OmniZip** (CVPR 2026), **DivPrune**, **CodecSight** (`arXiv:2604.06036`), and [PyAV](https://github.com/PyAV-Org/PyAV).
 
 ## 📄 License
 

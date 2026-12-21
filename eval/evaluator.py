@@ -6,7 +6,6 @@ API patterns come from the validated pipeline and gpu_run/run_plan.py (10/11).
 """
 from __future__ import annotations
 from collections import Counter, defaultdict
-from contextlib import contextmanager
 import copy
 import csv
 from dataclasses import asdict
@@ -143,7 +142,8 @@ class RealRuntime:
             self.base.load_model()
         except Exception as error:
             raise GlobalFatal("Model load failure: " + str(error)) from error
-        torch.cuda.synchronize()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
         self.model_load_ms = (time.perf_counter() - started) * 1000
         self.pipe = None
         self.current = {}
@@ -216,6 +216,8 @@ class RealRuntime:
             return self.pipe._select_baseline, common
         if arm.selector == "gated":
             return self.pipe._prepare_gated, dict(common, n_min=arm.n_min, n_floor=arm.n_floor, strategy="iframe_uniform", keep_ratio=arm.frame_keep_ratio, seed=arm.seed)
+        if arm.selector == "uniform_matched_k":
+            return self.pipe._select_uniform_matched_k, dict(common, n_min=arm.n_min, n_floor=arm.n_floor, keep_ratio=arm.frame_keep_ratio)
         if arm.selector == "forced_iframe":
             return self.pipe._select_naive, dict(common, strategy="iframe_uniform", n_floor=arm.n_floor, keep_ratio=arm.frame_keep_ratio, seed=arm.seed)
         raise ValueError("FOCUS uses its explicit question-conditioned preparation bridge")
@@ -300,34 +302,32 @@ class RealRuntime:
         self.prefetch_before = self.pipe.prefetch_stats()
         self.trace_events.clear()
         self.inferences.clear()
-        torch.cuda.synchronize()
-        torch.cuda.empty_cache()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+            torch.cuda.empty_cache()
         return {"sample_dataset": sample["dataset"], "sample_id": sample["id"],
                 "warmup_ms": (time.perf_counter()-started)*1000, "status": "ok"}
 
     def prefetch(self, sample):
         selector, kwargs = self.selector(sample)
         return self.pipe.prefetch_video(sample["video_path"], select_fn_name={
-            "uniform": "baseline", "gated": "gated", "forced_iframe": "naive"}[self.arm.selector], **{k: v for k, v in kwargs.items() if k != "video_path"})
+            "uniform": "baseline", "gated": "gated", "forced_iframe": "naive",
+            "uniform_matched_k": "uniform_matched_k"}[self.arm.selector], **{k: v for k, v in kwargs.items() if k != "video_path"})
 
     def infer(self, sample, prepared=None):
         import torch
-        from unittest.mock import patch
+        from fasteromni.backends import resolve_backend
         arm, pipe = self.arm, self.pipe
         self.current = {}
         generated = {}
-        original = pipe._model.generate
-        def generate(*args, **kwargs):
-            generated["input_ids_hash"] = digest(kwargs["input_ids"])
-            result = original(*args, **kwargs)
-            generated["generated_ids"] = result[0, kwargs["input_ids"].shape[1]:].detach().cpu().tolist()
-            return result
+        backend = resolve_backend(pipe._model)
         policy = dict(token_module=arm.token_module, max_new_tokens=arm.max_new_tokens,
             vtw_layers=arm.vtw_layers, visual_keep_ratio=arm.visual_keep_ratio, audio_keep_ratio=arm.audio_keep_ratio)
         torch.manual_seed(arm.seed)
-        torch.cuda.reset_peak_memory_stats()
+        if torch.cuda.is_available():
+            torch.cuda.reset_peak_memory_stats()
         started = time.perf_counter()
-        with patch.object(pipe._model, "generate", generate):
+        with backend.capture_generation(pipe._model, generated, digest):
             if prepared is not None:
                 result = pipe.consume_prepared(prepared, sample["question"], **policy)
             elif arm.selector == "uniform":
@@ -335,12 +335,19 @@ class RealRuntime:
             elif arm.selector == "gated":
                 result = pipe.run_iframe_gated(sample["video_path"], sample["question"], n_min=arm.n_min, n_floor=arm.n_floor,
                     strategy="iframe_uniform", keep_ratio=arm.frame_keep_ratio, max_frames=32, seed=arm.seed, **policy)
+            elif arm.selector == "uniform_matched_k":
+                selector, select_kwargs = self.selector(sample)
+                result = pipe._execute_prepared(sample["video_path"], sample["question"], selector, select_kwargs,
+                                                result_mode=arm.selector, **policy)
             elif arm.selector == "forced_iframe":
                 result = pipe.run_naive(sample["video_path"], sample["question"], strategy="iframe_uniform", n_floor=arm.n_floor,
                     keep_ratio=arm.frame_keep_ratio, max_frames=32, seed=arm.seed, **policy)
             else:
                 raise ValueError("FOCUS requires explicit prepared payload")
-        torch.cuda.synchronize()
+        if torch.cuda.is_available():
+            torch.cuda.synchronize()
+        if result.error is None:
+            generated.update(backend.generation_evidence(result.time_metadata))
         row = asdict(result)
         metadata = self.current.get("prepared_metadata", {})
         row.update(decoder_evidence(metadata))
@@ -568,9 +575,10 @@ class Evaluator:
             raise GlobalFatal("Declared denominator mismatch")
         return summary
 
-    def verify_identity_pairs(self):
+    def verify_identity_pairs(self, *, report=True):
         signatures = ("frame_identity_hash", "position_hash", "input_ids_hash", "generated_ids")
         for reference, trial in (("fasteromni_off", "fasteromni_full"),
+                ("fasteromni_off_nf24", "fasteromni_full_nf24"),
                 ("cache_A", "cache_B"), ("cache_A", "cache_C"), ("cache_A", "cache_D")):
             repetitions = sorted({r["repetition"] for r in self.rows})
             for repetition in repetitions:
@@ -583,7 +591,9 @@ class Evaluator:
                     if a[identifier]["status"] != "ok" or b[identifier]["status"] != "ok":
                         continue
                     checked += 1
-                    if any(a[identifier].get(k) != b[identifier].get(k) for k in signatures):
+                    mini = (a[identifier].get("time_metadata") or {}).get("policy") == "minicpmo_interleaved"
+                    if any(a[identifier].get(k) != b[identifier].get(k)
+                           or (mini and a[identifier].get(k) is None) for k in signatures):
                         differences.append(identifier)
                     left, right = a[identifier].get("input_metadata", {}), b[identifier].get("input_metadata", {})
                     for field in ("media_pixels_hash", "waveform_hash"):
@@ -593,9 +603,11 @@ class Evaluator:
                     planned_pair_count=len(set(a)&set(b)), successful_checked=checked,
                     differing_ids=differences, passed=not differences))
                 if differences:
-                    self.report()
+                    if report:
+                        self.report()
                     raise GlobalFatal("Shared input identity/output changed under reuse policy: " + repr(differences[:5]))
-        self.report()
+        if report:
+            self.report()
 
     def compare_historical_gate(self, historical_rows, historical_source_sha256):
         """Paired-ID evidence; historical gated result remains explicitly labeled."""

@@ -6,7 +6,7 @@ import math
 
 import torch
 
-from .token_plugins.common import exact_token_masks
+from .token_plugins.common import UnsupportedInterfaceError, exact_token_masks
 from .token_plugins.factory import create_plugin
 
 
@@ -71,13 +71,20 @@ class TokenModuleManager:
         return None
 
     @contextmanager
-    def request(self, model, config, inputs, *, timeline=None, media_identity=None, has_audio=False, audio_salience_provider=None):
+    def request(self, model, config, inputs, *, timeline=None, media_identity=None, has_audio=False,
+                audio_salience_provider=None, visual_mask=None, audio_mask=None):
         if self._active:
             raise RuntimeError("Token module requests are serial; nested or concurrent requests are unsupported")
+        if visual_mask is not None and config.mode not in {"none", "vtw"}:
+            raise UnsupportedInterfaceError(f"MiniCPM-o does not support the {config.mode} token module")
         if config.mode == "omnizip_joint" and not has_audio:
             raise TokenModuleNotApplicable("OmniZip joint requires an actual selected audio waveform")
-        visual, audio = exact_token_masks(inputs["input_ids"], model.config)
-        before_visual, before_audio = int(visual.sum()), int(audio.sum())
+        if visual_mask is None:
+            visual, audio = exact_token_masks(inputs["input_ids"], model.config)
+        else:
+            visual, audio = visual_mask, audio_mask
+        before_visual = int(visual.sum())
+        before_audio = int(audio.sum()) if audio is not None else 0
         stats = dict(token_module=config.mode, applied=config.mode != "none", original_vis_tokens=before_visual,
                      kept_vis_tokens=before_visual, original_audio_tokens=before_audio, audio_tokens_after=before_audio,
                      effective_vtw_completed_layers=config.completed_full_layers if config.mode == "vtw" else None,
@@ -112,7 +119,7 @@ class TokenModuleManager:
                 adapter = self._adapter(config)
                 adapter.install(model)
                 if config.mode == "vtw":
-                    with adapter.request(input_ids=inputs["input_ids"], visual_mask=visual):
+                    with adapter.request(input_ids=inputs["input_ids"] if visual_mask is None else None, visual_mask=visual):
                         yield stats
                 else:
                     with adapter.request(input_ids=inputs["input_ids"], visual_mask=visual, timeline=timeline,

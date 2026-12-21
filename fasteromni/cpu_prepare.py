@@ -16,7 +16,8 @@ from collections.abc import Mapping
 from types import SimpleNamespace
 
 
-PIPELINE_PREPARERS = {"_prepare_gated", "_prepare_baseline", "_select_baseline", "_select_naive", "_select_sparse"}
+PIPELINE_PREPARERS = {"_prepare_gated", "_prepare_baseline", "_select_baseline", "_select_naive",
+                      "_select_sparse", "_select_uniform_matched_k"}
 
 
 class CPUPreparationViolation(RuntimeError):

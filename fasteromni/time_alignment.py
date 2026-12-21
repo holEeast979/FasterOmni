@@ -239,7 +239,7 @@ def legal_uniform_frame_count(total_frames, max_frames=0, *, video_fps=None, sam
     return count
 
 
-def read_uniform_video(path, max_frames=0, *, media=None, backend="auto", reader_factory=None):
+def read_uniform_video(path, max_frames=0, *, media=None, backend="auto", reader_factory=None, exact_count=False):
     """Read pixels and actual reader timestamps together through public APIs.
 
     Sources: frozen qwen vision_process _read_video_decord/_torchvision,
@@ -250,6 +250,8 @@ def read_uniform_video(path, max_frames=0, *, media=None, backend="auto", reader
         raise AlignmentError("Unverified native reader backend")
     if max_frames < 0:
         raise ValueError("max_frames must be nonnegative")
+    if exact_count and max_frames < 1:
+        raise ValueError("Exact uniform sampling requires a positive frame count")
     media = probe_media(path, {}) if media is None else media
     requested_backend = backend
     primary_error = None
@@ -285,7 +287,7 @@ def read_uniform_video(path, max_frames=0, *, media=None, backend="auto", reader
             fps = float(fps_value)
             if not math.isfinite(fps) or fps <= 0:
                 raise AlignmentError("Decord average fps must be positive and finite")
-            count = legal_uniform_frame_count(total, max_frames, video_fps=fps)
+            count = min(total, max_frames) if exact_count else legal_uniform_frame_count(total, max_frames, video_fps=fps)
             indices = torch.linspace(0, total - 1, count).round().long().tolist()
             stage = "get_batch"
             try:
@@ -336,7 +338,7 @@ def read_uniform_video(path, max_frames=0, *, media=None, backend="auto", reader
                 raise AlignmentError("Torchvision actual timestamps/fps must be finite and ordered")
             if torch.is_floating_point(pixels_all) and not bool(torch.isfinite(pixels_all).all()):
                 raise AlignmentError("Torchvision decoded pixels must be finite")
-            count = legal_uniform_frame_count(total, max_frames, video_fps=fps)
+            count = min(total, max_frames) if exact_count else legal_uniform_frame_count(total, max_frames, video_fps=fps)
             indices = torch.linspace(0, total - 1, count).round().long().tolist()
             pixels = pixels_all.index_select(0, torch.tensor(indices, dtype=torch.long))
             absolute = stamps[np.asarray(indices, dtype=np.int64)]

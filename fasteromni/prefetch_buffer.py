@@ -26,7 +26,8 @@ from .cpu_prepare import CPUPreparationViolation, clone_prepared_for_question
 from .cpu_worker import CPUWorkerError, CPUWorkerTimeout, IsolatedCPUWorker, cpu_spawn_environment, supervised_cpu_prepare
 
 
-_PIPELINE_SELECTORS = {"_prepare_gated", "_prepare_baseline", "_select_baseline", "_select_naive", "_select_sparse"}
+_PIPELINE_SELECTORS = {"_prepare_gated", "_prepare_baseline", "_select_baseline", "_select_naive",
+                       "_select_sparse", "_select_uniform_matched_k"}
 _TIMELINE_LIMIT = 256
 _SELECTOR_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "_prepare_gated": {
@@ -38,6 +39,9 @@ _SELECTOR_DEFAULTS: Dict[str, Dict[str, Any]] = {
     "_prepare_baseline": {"max_frames": 32, "skip_audio": False},
     "_select_baseline": {
         "max_frames": 0,
+    },
+    "_select_uniform_matched_k": {
+        "n_min": 4, "n_floor": 24, "keep_ratio": .5, "max_frames": 32, "skip_audio": False,
     },
     "_select_sparse": {
         "alpha": 0.5,
@@ -134,7 +138,7 @@ def _selection_depends_on_question(
     select_kwargs: Dict[str, Any],
 ) -> bool:
     """Return whether changing the question can change selected frames."""
-    if selector_name in {"_prepare_baseline", "_select_baseline", "_select_sparse"}:
+    if selector_name in {"_prepare_baseline", "_select_baseline", "_select_sparse", "_select_uniform_matched_k"}:
         return False
     if selector_name in {"_prepare_gated", "_select_naive"}:
         strategy = str(select_kwargs.get("strategy", "uniform"))

@@ -30,6 +30,8 @@ from typing import Any, Dict, Iterable, Optional, Sequence, Tuple
 
 import torch
 
+from .backends import resolve_backend
+
 
 def _safe_detach(result: Any, *, drop_last_hidden_state: bool = False) -> Any:
     """Keep pure feature copies with their native container/return type."""
@@ -110,6 +112,12 @@ def _tensor_shape(value: Any) -> Optional[Tuple[int, ...]]:
     return None
 
 
+def _nested_tensor_specs(values):
+    if torch.is_tensor(values):
+        return _tensor_shape(values), values.dtype
+    return tuple(_nested_tensor_specs(value) for value in values)
+
+
 def _clone_meta(value: Any) -> Any:
     if torch.is_tensor(value):
         return value.detach().cpu().clone()
@@ -173,8 +181,8 @@ def _first_identity_value(source: Any, *names: str) -> Any:
 class CachedFeatures:
     """缓存的 encoder 输出，以及命中校验用的轻量 metadata。"""
 
-    video_embeds: Optional[torch.Tensor] = None
-    audio_features: Optional[torch.Tensor] = None
+    video_embeds: Any = None
+    audio_features: Any = None
     video_grid_thw: Optional[torch.Tensor] = None
     audio_feature_lengths: Optional[torch.Tensor] = None
     video_input_shape: Optional[Tuple[int, ...]] = None
@@ -186,6 +194,8 @@ class CachedFeatures:
     # Real audio-tower Q/K importance shares the pure-feature entry lifecycle.
     audio_aux_scores: Optional[torch.Tensor] = None
     audio_aux_signature: Any = None
+    minicpm_video_signature: Any = None
+    minicpm_audio_signature: Any = None
 
     def matches_video_request(self, pixel_values_videos: Any, video_grid_thw: Any) -> bool:
         return (
@@ -205,6 +215,7 @@ class CachedFeatures:
 
 # --- Model Registry ---
 ENCODER_REGISTRY = {
+    "MiniCPMO": {"video": "get_vision_embedding", "audio": "get_audio_embedding"},
     "Qwen2_5OmniForConditionalGeneration": {
         "video": "thinker.get_video_features",
         "audio": "thinker.get_audio_features",
@@ -224,8 +235,7 @@ ENCODER_REGISTRY = {
 }
 
 
-def auto_detect_encoder_paths(model):
-    """Auto-detect encoder method paths from model class name."""
+def _legacy_encoder_paths(model):
     cls_name = type(model).__name__
     if cls_name in ENCODER_REGISTRY:
         return ENCODER_REGISTRY[cls_name]
@@ -233,6 +243,15 @@ def auto_detect_encoder_paths(model):
         if reg_name.lower() in cls_name.lower():
             return paths
     return None
+
+
+def auto_detect_encoder_paths(model):
+    """Auto-detect encoder method paths from the backend or legacy class name."""
+    backend = resolve_backend(model)
+    if backend.name == "qwen-omni" and not backend.matches(model):
+        return _legacy_encoder_paths(model)
+    config = backend.encoder_cache_config(model)
+    return {"video": config["video"], "audio": config["audio"]} if config else None
 
 
 class EncoderCacheHook:
@@ -248,10 +267,15 @@ class EncoderCacheHook:
     ) -> None:
         self.model = model
         self.processor = processor
+        backend = resolve_backend(model)
+        backend_config = backend.encoder_cache_config(model)
+        self._encoder_mode = backend_config["mode"] if backend_config else "generic"
 
         # Auto-detect or use specified encoder paths
         if video_encoder_path is None or audio_encoder_path is None:
-            detected = auto_detect_encoder_paths(model)
+            detected = backend_config
+            if backend.name == "qwen-omni" and not backend.matches(model):
+                detected = _legacy_encoder_paths(model) or detected
             if detected is not None:
                 video_encoder_path = video_encoder_path or detected["video"]
                 audio_encoder_path = audio_encoder_path or detected["audio"]
@@ -363,7 +387,38 @@ class EncoderCacheHook:
         self.cache.move_to_end(cache_key)
         return cached
 
+    def _dispatch_minicpm(self, modality, feature_name, signature, encoder, args, kwargs):
+        cache_key = self._cache_key_context.get()
+        signature_name = f"minicpm_{modality}_signature"
+        hits_name, misses_name = f"{modality}_cache_hits", f"{modality}_cache_misses"
+        entry_hits = f"{modality}_hits"
+        with self._lock:
+            cached = self.cache.get(cache_key)
+            if cached is not None and getattr(cached, signature_name) == signature:
+                cached.last_access_at = time.perf_counter()
+                setattr(cached, entry_hits, getattr(cached, entry_hits) + 1)
+                setattr(self, hits_name, getattr(self, hits_name) + 1)
+                self.cache.move_to_end(cache_key)
+                return _safe_detach(getattr(cached, feature_name))
+            setattr(self, misses_name, getattr(self, misses_name) + 1)
+        result = encoder(*args, **kwargs)
+        if cache_key is not None:
+            with self._lock:
+                cached = self._entry_for_store(cache_key)
+                if cached is not None:
+                    setattr(cached, feature_name, _safe_detach(result))
+                    setattr(cached, signature_name, signature)
+                    cached.last_access_at = time.perf_counter()
+        return result
+
     def _dispatch_video(self, *args: Any, **kwargs: Any) -> Any:
+        data = kwargs.get("data", args[0] if args else None)
+        if self._encoder_mode == "minicpm" and isinstance(data, Mapping):
+            if "vision_hidden_states" in data:
+                return self._original_get_video(*args, **kwargs)
+            if "pixel_values" in data:
+                signature = (_nested_tensor_specs(data["pixel_values"]), _audio_signature(data.get("tgt_sizes")))
+                return self._dispatch_minicpm("video", "video_embeds", signature, self._original_get_video, args, kwargs)
         pixel_values_videos = kwargs.get("pixel_values_videos", args[0] if args else None)
         video_grid_thw = kwargs.get("video_grid_thw", args[1] if len(args) > 1 else None)
 
@@ -401,6 +456,15 @@ class EncoderCacheHook:
         return result
 
     def _dispatch_audio(self, *args: Any, **kwargs: Any) -> Any:
+        data = kwargs.get("data", args[0] if args else None)
+        if self._encoder_mode == "minicpm" and isinstance(data, Mapping) and (
+                "audio_features" in data or "input_features" not in data):
+            features = data.get("audio_features", [])
+            if len(features) == 0:
+                return self._original_get_audio(*args, **kwargs)
+            chunk_length = kwargs.get("chunk_length", args[1] if len(args) > 1 else -1)
+            signature = (_tensor_shape(features), _audio_signature(data.get("audio_feature_lens")), chunk_length)
+            return self._dispatch_minicpm("audio", "audio_features", signature, self._original_get_audio, args, kwargs)
         input_features = kwargs.get("input_features", args[0] if args else None)
         audio_feature_lengths = kwargs.get(
             "audio_feature_lengths",

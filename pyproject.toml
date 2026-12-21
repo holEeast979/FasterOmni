@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "fasteromni"
 version = "1.0.0"
-description = "Training-free video-language inference acceleration for Qwen2.5-Omni"
+description = "Training-free codec-aware and pipeline-accelerated inference for omnimodal video-audio LLMs"
 requires-python = ">=3.10"
 license = {text = "MIT"}
 dynamic = ["dependencies"]

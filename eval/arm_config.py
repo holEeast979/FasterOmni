@@ -28,7 +28,7 @@ class Arm:
     def __post_init__(self):
         if self.n_floor < 0:
             raise ValueError("n_floor must be non-negative")
-        if self.selector not in {"uniform", "gated", "forced_iframe", "focus"}:
+        if self.selector not in {"uniform", "uniform_matched_k", "gated", "forced_iframe", "focus"}:
             raise ValueError("Unknown frame selector")
         if self.async_prefetch and not self.input_reuse:
             raise ValueError("Async prefetch arm requires declared prepared-input reuse")
@@ -60,9 +60,16 @@ CACHE_ARMS = (
         async_prefetch=True, encoder_reuse=True),
 )
 
+GENERALIZATION_ARMS = (
+    Arm("fasteromni_gate_seek_nf24", selector="gated", token_module="none", n_floor=24,
+        method_label="FasterOmni_GateSeek_noVTW_request_reuse_off"),
+    Arm("uniform_matched_k_nf24", selector="uniform_matched_k", token_module="none", n_floor=24,
+        method_label="Uniform_MatchedK_nf24_sequential_noVTW"),
+)
+
 GATE_ARM = Arm("forced_iframe_mvbench", selector="forced_iframe", token_module="vtw", cohort="mvbench238",
                method_label="Forced_uniform_I_frames_VTW19_gate_disabled")
-ALL_ARMS = MAIN_ARMS + CACHE_ARMS + (GATE_ARM,)
+ALL_ARMS = MAIN_ARMS + CACHE_ARMS + (GATE_ARM,) + GENERALIZATION_ARMS
 
 
 def cohort_rows(rows, cohort, engineering=None, smoke=None):

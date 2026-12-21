@@ -48,9 +48,10 @@ if SCRIPT_ROOT not in sys.path:
     sys.path.insert(0, SCRIPT_ROOT)
 
 from fasteromni.prefetch_buffer import PrefetchRingBuffer
+from .backends import resolve_backend
 from .token_manager import TokenModuleConfig, TokenModuleManager
 from .media_runtime import configure_media_runtime
-from .time_alignment import (MediaTimeline, AlignmentError, align_encoded_inputs, native_time_request,
+from .time_alignment import (MediaTimeline, AlignmentError, native_time_request,
                              probe_media, read_uniform_video, timeline_for_selected, canonical_media_identity)
 
 
@@ -489,24 +490,13 @@ class SparseInferencePipeline:
         if self.memory_optimize:
             configure_allocator()
 
-        # Public HF loader follows frozen 10/4 Qwen/processor interfaces. The
-        # producer never calls this GPU-owned operation.
-        from transformers import AutoProcessor, Qwen2_5OmniForConditionalGeneration
-
-        print("Loading Qwen2.5-Omni model...", flush=True)
+        backend = resolve_backend(self.model_dir)
+        print(f"Loading {backend.name} model...", flush=True)
         t0 = time.perf_counter()
         dtype = {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": torch.float32}.get(self.dtype)
         if dtype is None:
             raise ValueError("dtype must be bf16/fp16/fp32")
-        proc = AutoProcessor.from_pretrained(self.model_dir, local_files_only=True)
-        model = Qwen2_5OmniForConditionalGeneration.from_pretrained(
-            self.model_dir, torch_dtype=dtype, device_map="auto", attn_implementation="sdpa",
-            enable_audio_output=False, local_files_only=True).eval()
-        if getattr(model, "has_talker", False):
-            model.disable_talker()
-        fe = getattr(proc, "feature_extractor", None)
-        if fe is None:
-            raise RuntimeError("Checkpoint processor lacks its configured audio feature_extractor")
+        model, proc, fe = backend.load_model(self.model_dir, dtype)
         load_ms = (time.perf_counter() - t0) * 1000
         print(f"Model loaded in {load_ms:.0f}ms", flush=True)
 
@@ -541,6 +531,7 @@ class SparseInferencePipeline:
             "sparse": self._select_sparse,
             "baseline": self._select_baseline,
             "gated": self._prepare_gated,
+            "uniform_matched_k": self._select_uniform_matched_k,
         }
         select_fn = fn_map.get(select_fn_name)
         if select_fn is None:
@@ -834,18 +825,16 @@ class SparseInferencePipeline:
         result.exit_layer, result.skip_layers = int(exit_layer), skip_layers or ""
         result.cache_identity = selected.cache_identity
         result.has_audio, result.source_has_audio = selected.has_audio, selected.source_has_audio
+        backend = resolve_backend(model)
         started = time.perf_counter()
-        text = proc.apply_chat_template(selected.conversation, tokenize=False, add_generation_prompt=True)
-        inputs = proc(text=text, videos=selected.videos, audio=selected.audio,
-                      use_audio_in_video=selected.has_audio, return_tensors="pt", padding=True)
-        inputs = inputs.to(model.device)
-        inputs, positions, delta, metadata = align_encoded_inputs(inputs, model.config, selected.timeline)
-        result.time_metadata = metadata
+        prepared = backend.prepare_inputs(model, proc, selected, result.question)
         result.tokenize_ms = selected.tokenize_overhead_ms + (time.perf_counter() - started) * 1000
-        from .token_plugins.common import exact_token_masks
-        visual, audio = exact_token_masks(inputs["input_ids"], model.config)
-        result.visual_tokens, result.audio_tokens = int(visual.sum()), int(audio.sum())
-        result.total_tokens = int(inputs["input_ids"].shape[1])
+        inputs = prepared.inputs
+        result.time_metadata = dict(prepared.time_metadata)
+        result.visual_tokens, result.audio_tokens = prepared.visual_tokens, prepared.audio_tokens
+        result.total_tokens = prepared.total_tokens
+        request_masks = dict(visual_mask=prepared.visual_mask, audio_mask=prepared.audio_mask)
+        request_masks.update(prepared.request_masks)
         if visual_keep_ratio is None:
             visual_keep_ratio = prune_keep_ratio
         module = self.token_module if token_module is None else token_module
@@ -860,16 +849,17 @@ class SparseInferencePipeline:
             with ExitStack() as stack:
                 if self._encoder_cache is not None and self._encoder_cache.hook_enabled:
                     stack.enter_context(self._encoder_cache.active_cache_key(selected.cache_identity))
-                stack.enter_context(native_time_request(model, inputs["input_ids"], positions, delta))
+                if prepared.use_native_time_hook:
+                    stack.enter_context(native_time_request(model, inputs["input_ids"], prepared.positions, prepared.delta))
                 stats = stack.enter_context(self._token_manager.request(
                     model, config, inputs, timeline=selected.timeline,
                     media_identity=selected.cache_identity, has_audio=selected.has_audio,
-                    audio_salience_provider=self._encoder_cache if self._encoder_cache is not None and self._encoder_cache.hook_enabled else None))
+                    audio_salience_provider=self._encoder_cache if self._encoder_cache is not None and self._encoder_cache.hook_enabled else None,
+                    **request_masks))
                 stack.enter_context(temporary_truncate_decoder_layers(model, exit_layer))
                 stack.enter_context(temporary_skip_decoder_layers(model, skip_layers))
                 with torch.no_grad():
-                    output_ids = model.generate(**inputs, thinker_max_new_tokens=max_new_tokens,
-                                                do_sample=False, return_audio=False)
+                    generated = backend.generate(model, proc, inputs, max_new_tokens=max_new_tokens)
         finally:
             result.token_module_stats = copy.deepcopy(stats)
             result.token_module = config.mode
@@ -881,17 +871,18 @@ class SparseInferencePipeline:
             result.prune_ms = float(stats.get("prune_ms", stats.get("compression_ms", 0.0)))
         self._sync_devices()
         result.generate_ms = (time.perf_counter() - started) * 1000
-        prompt_length = int(inputs["input_ids"].shape[1])
-        result.generated_tokens = max(0, int(output_ids.shape[1]) - prompt_length)
-        result.output_text = proc.batch_decode(output_ids[:, prompt_length:], skip_special_tokens=True)[0]
+        result.generated_tokens = generated.generated_tokens
+        result.output_text = generated.output_text
+        if generated.generated_token_ids is not None:
+            result.time_metadata["generated_token_ids"] = generated.generated_token_ids
 
-    def _select_baseline(self, video_path, question="", max_frames=0, skip_audio=False):
+    def _select_baseline(self, video_path, question="", max_frames=0, skip_audio=False, *, exact_count=False):
         """Explicit native uniform reader: pixels, IDs and actual timestamps."""
         self._ensure_open()
         configure_media_runtime(preload_video_dependencies=True)
         started = time.perf_counter()
         media = self._probe_media(video_path)
-        pixels, reader_metadata = read_uniform_video(video_path, max_frames, media=media)
+        pixels, reader_metadata = read_uniform_video(video_path, max_frames, media=media, exact_count=exact_count)
         waveform = None
         audio_started = time.perf_counter()
         sample_rate = 16000
@@ -919,7 +910,7 @@ class SparseInferencePipeline:
     def _prepare_gated(self, video_path, question="", n_min=4, strategy="iframe_uniform",
                        keep_ratio=0.5, max_frames=32, seed=42, gop_filter_mode="fixed",
                        min_gop_frames=10, min_frames=8, question_weight_mode="fixed",
-                       question_type="", skip_audio=False, n_floor: int = 0):
+                       question_type="", skip_audio=False, n_floor: int = 0, *, uniform_matched_k=False):
         """CPU-only route producer. It owns no model, processor or CUDA state."""
         self._ensure_open()
         configure_media_runtime(preload_video_dependencies=True)
@@ -940,10 +931,15 @@ class SparseInferencePipeline:
             counts, keep_ratio, max_frames, gop_filter_mode, min_gop_frames, min_frames, n_floor=n_floor)
         gate_ms = (time.perf_counter()-started)*1000
         if base_retained >= n_min:
-            selected = self._select_naive(video_path, question, strategy=strategy, keep_ratio=keep_ratio,
-                max_frames=max_frames, seed=seed, skip_audio=skip_audio, gop_filter_mode=gop_filter_mode,
-                min_gop_frames=min_gop_frames, min_frames=min_frames, question_weight_mode=question_weight_mode,
-                question_type=question_type, n_floor=n_floor)
+            if uniform_matched_k:
+                selected = self._select_baseline(
+                    video_path, question, max_frames=retained, skip_audio=skip_audio, exact_count=True,
+                )
+            else:
+                selected = self._select_naive(video_path, question, strategy=strategy, keep_ratio=keep_ratio,
+                    max_frames=max_frames, seed=seed, skip_audio=skip_audio, gop_filter_mode=gop_filter_mode,
+                    min_gop_frames=min_gop_frames, min_frames=min_frames, question_weight_mode=question_weight_mode,
+                    question_type=question_type, n_floor=n_floor)
             route = "frame_token"
             expected_retained = retained
         else:
@@ -962,11 +958,21 @@ class SparseInferencePipeline:
                       min_frames=min_frames, requested_keep_ratio=keep_ratio)
         if n_floor > 0:
             policy["gate_n_floor"] = int(n_floor)
+        if uniform_matched_k:
+            selected.selection_strategy = "uniform_matched_k"
+            selected.metadata["selection_strategy"] = selected.selection_strategy
+            policy["mode"] = selected.selection_strategy
         # Route and preparation policy are canonical cache inputs. Existing
         # payload media remain CPU-owned and read-only across questions.
         selected.timeline = None
         selected.cache_identity = ""
         return self._finalize_prepared(selected, policy)
+
+    def _select_uniform_matched_k(self, video_path, question="", n_min=4, n_floor=24,
+                                  keep_ratio=0.5, max_frames=32, skip_audio=False):
+        return self._prepare_gated(video_path, question, n_min=n_min, n_floor=n_floor,
+                                   keep_ratio=keep_ratio, max_frames=max_frames, skip_audio=skip_audio,
+                                   uniform_matched_k=True)
 
     def _select_sparse(
         self,

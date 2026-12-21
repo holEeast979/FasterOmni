@@ -7,6 +7,10 @@
     "original_sha256": "c32bb9bd282d0e8074e3a3d4574e3e3f64879acec9375fe792f956ec54b48379",
     "relative_paths_sha256": "3b4678f3f27edc6c9c91c40ef50b861c77d5b4ef84a10d39d6e072cd823464a2"
   },
+  "calib_25.jsonl": {
+    "relative_paths_sha256": "de35e3067f0187002259325e49a756628caf67356a201ece4d98b0b37e61953e",
+    "note": "Frozen 25-question disjoint VTW KL calibration cohort (19 videos, zero test overlap)"
+  },
   "smoke_18.jsonl": {
     "original_sha256": "7d65ae83c741c78e66ea152edeb0eafd785636e18372861a3de5bfbdd53dbbb6",
     "relative_paths_sha256": "2b3f5538545144bf2f913217173826fe75b4ec37321a65fd38b84b8e73641d15",

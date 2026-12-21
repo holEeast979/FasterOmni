@@ -107,6 +107,7 @@ class VTWAdapter:
     def _resolve_model(self, model):
         candidates = [
             (getattr(model, "thinker", None), "model"),
+            (getattr(model, "llm", None), "model"),
             (model, "model"),
             (model, None),
         ]
@@ -116,7 +117,11 @@ class VTWAdapter:
             candidate = getattr(owner, child, None) if child else owner
             if candidate is not None and hasattr(candidate, "layers"):
                 family = str(getattr(candidate.config, "model_type", ""))
-                if family not in {"qwen2_5_omni_text", "qwen2", "llama", "vtw_test"}:
+                minicpm_decoder = (
+                    family == "minicpmo" and owner is getattr(model, "llm", None)
+                    and type(candidate).__name__ == "Qwen3Model"
+                )
+                if family not in {"qwen2_5_omni_text", "qwen2", "qwen3", "llama", "vtw_test"} and not minicpm_decoder:
                     raise ValueError(f"Unsupported VTW decoder family: {family}")
                 return candidate, owner
         raise ValueError("Cannot locate supported decoder layers")
@@ -170,13 +175,15 @@ class VTWAdapter:
     def _initialize_mask(self, prompt_length, device):
         state = self._state
         input_ids = state.input_ids
-        if input_ids is None or input_ids.ndim != 2 or tuple(input_ids.shape) != (1, prompt_length):
+        if input_ids is None and state.visual_mask is None:
             raise ValueError("VTW requires exact prefill input_ids or explicit request input_ids")
+        if input_ids is not None and (input_ids.ndim != 2 or tuple(input_ids.shape) != (1, prompt_length)):
+            raise ValueError("VTW input_ids must cover the exact prompt sequence")
         config = getattr(self._owner, "config", self._text_model.config)
         token_ids = [getattr(config, name, None) for name in ("image_token_id", "video_token_id")]
         token_ids = [int(token_id) for token_id in token_ids if token_id is not None]
         detected = None
-        if token_ids:
+        if token_ids and input_ids is not None:
             detected = torch.zeros(prompt_length, dtype=torch.bool, device=device)
             for token_id in token_ids:
                 detected |= input_ids[0].to(device) == token_id

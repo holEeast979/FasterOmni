@@ -30,11 +30,18 @@ def test_yaml_configuration():
 
 
 def test_demo_dry_run():
+    command = [sys.executable, str(ROOT / "scripts/demo.py"), "--dry-run"]
     for gops, route, budget in [(6, "token_only", 32), (30, "frame_token", 24)]:
-        run = subprocess.run([sys.executable, str(ROOT / "scripts/demo.py"), "--dry-run",
-                              "--gop-count", str(gops)], cwd=ROOT, check=True, capture_output=True, text=True)
+        run = subprocess.run([*command, "--gop-count", str(gops)], cwd=ROOT, check=True, capture_output=True, text=True)
         result = json.loads(run.stdout)
         assert (result["route"], result["frame_budget"]) == (route, budget)
+        assert result["vtw_layers"] == 19
+    command.extend(["--model", "openbmb/MiniCPM-o-4_5"])
+    for flags, layers in (([], 22), (["--vtw-layers", "7"], 7)):
+        run = subprocess.run([*command, *flags], cwd=ROOT, check=True, capture_output=True, text=True)
+        assert json.loads(run.stdout)["vtw_layers"] == layers
+    invalid = subprocess.run([*command, "--vtw-layers", "0"], cwd=ROOT, capture_output=True, text=True)
+    assert invalid.returncode == 2 and "--vtw-layers must be positive" in invalid.stderr
 
 
 def test_clean_repository():
