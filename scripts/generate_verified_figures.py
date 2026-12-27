@@ -16,6 +16,7 @@ from generate_figures_v2 import (
 )
 from figure_layout import validate_layout
 import matplotlib.pyplot as plt
+from matplotlib.colors import to_rgb
 from matplotlib.font_manager import FontProperties
 from matplotlib.lines import Line2D
 from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Patch
@@ -232,17 +233,22 @@ def plot_iframe_distribution(supply):
     return fig
 
 
+def reserved_tint(color):
+    return tuple(0.8 + 0.2 * channel for channel in to_rgb(color))
+
+
 def plot_baseline_comparison(metrics):
     fig, axes = plt.subplots(1, 3, sharey=True, figsize=(PAPER_WIDTH, 2.85))
     fig.subplots_adjust(left=0.192, right=0.982, bottom=0.30, top=0.95, wspace=0.36)
-    y = range(len(MAIN_METHODS))
+    methods = tuple(MAIN_METHODS.values())
+    y = range(len(methods))
     colors = (SLATE, SLATE, SLATE, BLUE, TEAL)
     label_colors = (INK, INK, INK, BLUE, TEAL_TEXT)
     markers = ("o", "o", "o", "s", "D")
     panels = (
         ("accuracy_pct", "(a) Accuracy ↑", "Accuracy (%)", (75.8, 79.2), [76, 77, 78, 79], "%"),
         (SPEEDUP, "(b) Speedup ↑", "Relative to Qwen (×)", (0, 4.8), [0, 1, 2, 3, 4], "×"),
-        ("peak_allocated_gib", "(c) Peak memory ↓", "Qwen allocated (GiB)", (18.5, 23.4), [19, 21, 23], ""),
+        ("peak_allocated_gib", "(c) Peak memory ↓", "Peak GPU memory (GiB)", (0, 56), [0, 10, 20, 30], ""),
     )
     for ax, (key, title, xlabel, limits, ticks, unit) in zip(axes, panels):
         clean_axis(ax, "x")
@@ -260,18 +266,49 @@ def plot_baseline_comparison(metrics):
                     edgecolor="white", linewidth=0.45, zorder=2)
             ax.axvline(1, color=SLATE, linestyle=(0, (3, 2)), linewidth=0.8, zorder=1)
         for index, (row, color, marker) in enumerate(zip(metrics, colors, markers)):
+            if key == "peak_allocated_gib":
+                alloc, resv = row[key], row["peak_reserved_gib"]
+                if not 0 <= alloc <= resv:
+                    raise ValueError(f"Invalid memory peaks for {methods[index]}: {alloc}/{resv}")
+                ax.barh(index, resv - alloc, left=alloc, height=0.5,
+                        color=reserved_tint(color), edgecolor=color, linewidth=0.85, zorder=2)
+                ax.barh(index, alloc, height=0.5, color=color, edgecolor=color,
+                        linewidth=0.85, zorder=3)
+                label = annotate_value(ax, (resv, index), f"{alloc:.2f}/{resv:.2f}",
+                                       offset=(4.5, 0), color=label_colors[index], ha="left", va="center")
+                label.set_fontsize(7.8)
+                label.set_fontweight("normal")
+                label.set_bbox({"facecolor": "white", "edgecolor": "none", "pad": 0.5})
+                continue
             value = row[key]
             if key != SPEEDUP:
                 ax.scatter(value, index, s=34, color=color, marker=marker,
                            edgecolor="white", linewidth=0.45, zorder=3)
-            label_left = (key == "accuracy_pct" and index < 3) or (key == "peak_allocated_gib" and value > 22)
+            label_left = key == "accuracy_pct" and index < 3
             annotate_value(ax, (value, index), f"{value:.2f}{unit}",
                            offset=(-6 if label_left else 6, 0),
                            color=label_colors[index],
                            ha="right" if label_left else "left", va="center")
-    axes[0].set_yticklabels(MAIN_METHODS.values())
+    axes[0].set_yticklabels(methods)
     for tick in axes[0].get_yticklabels()[-2:]:
         tick.set_fontweight("medium")
+    legend = axes[2].legend(
+        handles=(
+            Patch(facecolor=SLATE, edgecolor=SLATE, linewidth=0.85, label="Allocated"),
+            Patch(facecolor=reserved_tint(SLATE), edgecolor=SLATE, linewidth=0.85, label="Reserved"),
+        ),
+        loc="upper center", bbox_to_anchor=(0.5, 1.055), borderaxespad=0,
+        ncol=2, frameon=False, fontsize=7.4, handlelength=1.1, handleheight=0.8,
+        columnspacing=0.9,
+    )
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    legend_bounds = legend.get_window_extent(renderer)
+    if not (fig.bbox.x0 < legend_bounds.x0 < legend_bounds.x1 < fig.bbox.x1
+            and fig.bbox.y0 < legend_bounds.y0 < legend_bounds.y1 < fig.bbox.y1):
+        raise ValueError("Memory legend crosses the figure edge")
+    if any(legend_bounds.overlaps(bar.get_window_extent(renderer)) for ax in axes for bar in ax.patches):
+        raise ValueError("Memory legend overlaps a bar")
     return fig
 
 
@@ -413,10 +450,10 @@ def sweep_values(row):
 def annotate_speedup(ax, start, end, text, font):
     y = 66.5
     ax.annotate("", xy=(end, y), xytext=(start, y), zorder=3,
-                arrowprops={"arrowstyle": "<->", "color": BLUE, "linewidth": 1.2,
+                arrowprops={"arrowstyle": "<->", "color": TEAL, "linewidth": 1.2,
                             "mutation_scale": 9, "shrinkA": 0, "shrinkB": 0})
     ax.annotate(text, ((start + end) / 2, y), xytext=(0, -10), textcoords="offset points",
-                ha="center", va="top", color=BLUE, zorder=6,
+                ha="center", va="top", color=TEAL_TEXT, zorder=6,
                 fontproperties=FontProperties(fname=font, size=7.8, weight="bold"))
 
 
