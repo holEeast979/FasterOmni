@@ -7,6 +7,7 @@
 </picture>
 
 <p>
+  <a href="https://arxiv.org/abs/2612.46762"><img src="https://img.shields.io/badge/arXiv-2612.46762-B31B1B?style=flat-square&logo=arxiv&logoColor=white" alt="arXiv:2612.46762"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-111111?style=flat-square" alt="License"></a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3F3F46?style=flat-square&logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/PyTorch-2.10-F0441A?style=flat-square&logo=pytorch&logoColor=white" alt="PyTorch 2.10">
@@ -17,6 +18,7 @@
 
 <p>
   <strong>
+    <a href="https://arxiv.org/abs/2612.46762">Paper</a> &nbsp;·&nbsp;
     <a href="#-highlights">Highlights</a> &nbsp;·&nbsp;
     <a href="#-architecture">Architecture</a> &nbsp;·&nbsp;
     <a href="#-benchmarks">Benchmarks</a> &nbsp;·&nbsp;
@@ -278,14 +280,15 @@ FasterOmni/
 
 ## 📖 Citation
 
-If you find **FasterOmni** useful in your research or deployment, please consider citing:
+If you find **FasterOmni** useful in your research or deployment, please consider citing our [paper](https://arxiv.org/abs/2612.46762):
 
 ```bibtex
-@inproceedings{fasteromni2027,
-  title     = {FasterOmni: Training-Free Codec-Aware and Pipeline-Accelerated Inference for Omnimodal Video Reasoning},
-  author    = {Zhang, Haodong and Xu, Rui},
-  booktitle = {Under Review},
-  year      = {2027}
+@article{zhang2026fasteromni,
+  title   = {{FasterOmni}: Training-Free Codec-Aware and Pipeline-Accelerated Inference for Omnimodal Video Reasoning},
+  author  = {Zhang, Haodong and Xu, Rui},
+  journal = {arXiv preprint arXiv:2612.46762},
+  year    = {2026},
+  url     = {https://arxiv.org/abs/2612.46762}
 }
 ```
 
